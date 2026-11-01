@@ -82,6 +82,22 @@ La firma Android es estable desde la 1.0.5. Si el dispositivo tiene una versión
 anterior firmada como debug, Android pedirá desinstalarla una sola vez; desde
 entonces las actualizaciones directas conservan la misma identidad.
 
+## Operación con Mise (Estándar Ecosistema)
+
+Ely-Tesia implementa la interfaz universal de tareas mediante Mise:
+
+| Tarea | Propósito |
+|---|---|
+| `mise dev` | Ejecutar en modo desarrollo (`:composeApp:run`). |
+| `mise build` | Compilar ejecutable de escritorio (`:composeApp:packageExe`) sin generar instaladores. |
+| `mise release` | Generar instalador oficial Inno Setup en `release/` sin publicar (`-BuildInno`). |
+| `mise publish` | Publicar en GitHub Releases y sincronizar ficha en Aurora (`--plan` y `--check` sin escritura). |
+
+Opciones de inspección y comprobación:
+- `--plan`: Muestra el comando y las operaciones planificadas sin ejecutar procesos ni modificar el sistema (`mise dev --plan`, `mise release --plan`, `mise publish --plan`).
+- `--check`: (para `publish`) Verifica el estado del repositorio, tags, notas y la presencia e integridad de los artefactos en `release/` sin publicar nada (`mise publish --check`).
+- Canal explícito `github`: `mise publish github` (omite la sincronización con la web de Aurora).
+
 ## Compilar el proyecto
 
 ### Requisitos

@@ -15,7 +15,7 @@
     "release:local": "powershell -NoProfile -ExecutionPolicy Bypass -File ./build-release.ps1 local -BuildInno",
     "release:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File ./build-release.ps1 local -BuildInno -SkipAndroid",
     "release:android": "powershell -NoProfile -ExecutionPolicy Bypass -File ./build-release.ps1 local -SkipWindows",
-    "release": "powershell -NoProfile -ExecutionPolicy Bypass -File ./build-release.ps1 -BuildInno",
+    "release": "powershell -NoProfile -ExecutionPolicy Bypass -File ./build-release.ps1 local -BuildInno",
     "release:publish": "powershell -NoProfile -ExecutionPolicy Bypass -File ./build-release.ps1 -BuildInno"
   },
   "keywords": [
