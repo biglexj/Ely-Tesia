@@ -2,20 +2,27 @@
 trigger: always_on
 ---
 
-# 📁 Regla de Estructura de Carpetas — Ely-Tesia
+# Estructura de carpetas — Ely-Tesia
 
-> [!CAUTION]
-> Esta regla es **CRÍTICA y no negociable**. Todo nuevo archivo, carpeta o módulo creado por el agente DEBE seguir esta convención. Violar esta estructura es inaceptable y debe ser corregido inmediatamente.
+Regla puente. La organización general de proyectos vive en Core y **no se replica aquí**:
 
-## Estructura Raíz del Proyecto (Kotlin Multiplatform / Compose)
+- [Organización de proyectos y carpetas](../../../Docs/global/architecture/project-structure.md).
+- [Estructura de archivos de la plantilla de proyecto](../../../Docs/templates/project/folder_structure.md).
 
-```
+Este archivo conserva el árbol **real** de Ely-Tesia y la convención de nombres del
+repositorio. El detalle de arquitectura, las carpetas de trabajo y los límites de tamaño
+de archivo están en [docs/architecture.md](../../docs/architecture.md).
+
+## Árbol real del repositorio
+
+```text
 Ely-Tesia/                          # Raíz del repositorio
-├── .agents/rules/                  # Reglas del agente (base.md, core_profile.md, folder_structure.md, ...)
+├── .agents/rules/                  # Puente a Core + contratos locales del agente
+├── assets/                         # Recursos de marca (iconos y derivados)
 ├── composeApp/                     # Módulo principal KMP / Compose
 │   └── src/
 │       ├── commonMain/kotlin/
-│       │   ├── features/           # Lógica de negocio organizada por dominios (PascalCase o camelCase)
+│       │   ├── features/           # Lógica por dominio
 │       │   │   ├── difficulty/     # Clasificación y análisis de dificultad
 │       │   │   ├── handmode/       # Práctica por mano independiente
 │       │   │   ├── library/        # Gestión y persistencia de canciones MIDI
@@ -23,27 +30,45 @@ Ely-Tesia/                          # Raíz del repositorio
 │       │   │   ├── shell/          # Contenedores principales y navegación adaptativa
 │       │   │   └── theme/          # Sistema de diseño, tokens dinámicos y paletas
 │       │   └── shared/             # Componentes transversales usados en 2+ features
-│       │       └── components/     # Átomos UI compartidos (ElyBadge, ElyButton, ElyCard, ElyToast...)
-│       ├── desktopMain/kotlin/     # Implementaciones de plataforma Windows Desktop JVM
-│       └── androidMain/kotlin/     # Implementaciones de plataforma Android
-├── docs/                           # Documentación técnica y guías del proyecto
-│   └── es/guides/                  # Guías de referencia en español
+│       │       └── components/     # Átomos UI compartidos (ElyBadge, ElyButton, ElyCard, ElyToast)
+│       ├── commonMain/kotlin/update/  # Comprobación y descarga de actualizaciones
+│       ├── desktopMain/kotlin/     # Implementación de plataforma Windows Desktop JVM
+│       └── androidMain/kotlin/     # Implementación de plataforma Android
+├── docs/                           # Documentación funcional del proyecto
+│   ├── screenshots/                 # Capturas usadas en README
+│   └── themes/                      # Esquema, reglas y ejemplos de temas
+├── gradle/                         # Wrapper y catálogo de versiones
+├── midi_demos/                     # MIDIs de demostración generados por la aplicación
+├── packaging/                      # Plantillas de Inno Setup, MSIX histórico y manifiestos WinGet
 ├── process/                        # Planificación, tareas, validación y aprobación
 │   ├── active/                     # Procesos actualmente en ejecución
 │   ├── completed/                  # Procesos validados y aprobados, por año
 │   ├── archive/                    # Procesos cancelados o cerrados incompletos
-│   └── templates/                  # Moldes locales para crear procesos (PLAN, TASKS, VALIDATION, APPROVAL)
-├── scratch/                        # Scripts utilitarios de mantenimiento (solo raíz)
-├── test/                           # Scripts de prueba temporales (ignorado en .gitignore)
-├── .agents/rules/base.md                        # Instrucciones principales del agente (raíz)
-├── ROADMAP.md                      # Pendientes, prioridades e historial del producto
-├── RELEASE_NOTES.md                # Historial de cambios por versión
-├── RELEASE_MESSAGE.md              # Mensaje de anuncio del último lanzamiento
-├── NOTICE.md                       # Aviso de atribución de licencia MIT
-└── README.md                       # Documentación pública del proyecto
+│   └── templates/                  # Moldes locales (PLAN, TASKS, VALIDATION, APPROVAL)
+├── release/                        # Artefactos generados (ignorado por Git)
+├── scripts/                        # Implementación de las tareas
+│   ├── mise-task.ts                # Despachador único de Mise
+│   ├── build-release.ps1           # Pipeline canónico de release
+│   ├── ReleaseTools.ps1            # Utilidades de release y preflight
+│   ├── setup-android-signing.ps1   # Generación de la identidad de firma Android
+│   ├── build-msix.ps1              # Generador MSIX histórico (no usado en el pipeline vigente)
+│   └── packaging/Build-Installer.ps1  # Instalador EXE de Inno Setup
+├── temp/                           # Temporales de trabajo (ignorado por Git)
+├── scratch/                        # Scripts utilitarios de mantenimiento (ignorado por Git)
+├── test/                           # Scripts de prueba temporales (ignorado por Git)
+├── build.gradle.kts                # Alias de tareas del stack
+├── mise.toml                       # Interfaz de comandos (Mise)
+├── package.json                    # Alias de conveniencia que delegan en Mise
+├── build-release.ps1               # Lanzador de la raíz que redirige a scripts/build-release.ps1
+├── dev.bat                         # Lanzador de arranque con doble clic
+├── gradlew / gradlew.bat           # Wrappers técnicos del stack (se conservan)
+├── gradle.properties               # Fuente única de versión (elytesia.versionName / versionCode)
+├── LICENSE, NOTICE.md, README.md
+├── ROADMAP.md, RELEASE_NOTES.md, RELEASE_MESSAGE.md
+└── keystore.properties             # Credenciales de firma Android (ignorado por Git, nunca se borra)
 ```
 
-## Reglas de Nomenclatura [CRÍTICO]
+## Reglas de nomenclatura
 
 | Elemento | Convención | Ejemplo |
 |---|---|---|
@@ -54,26 +79,20 @@ Ely-Tesia/                          # Raíz del repositorio
 | Constantes | `SCREAMING_SNAKE_CASE` | `MAX_RETRY_COUNT` |
 | Variables / funciones | `camelCase` | `loadSongs()`, `isPlaying` |
 
-## Reglas Estructurales Obligatorias
+## Reglas estructurales obligatorias
 
-### ✅ PERMITIDO
-- Crear sub-componentes dentro de la carpeta de su feature.
-- Crear componentes en `shared/` solo si son usados por **2 o más** features distintas.
+**Permitido**
+
+- Crear subcomponentes dentro de la carpeta de su feature.
+- Crear componentes en `shared/` solo si los usan **2 o más** features distintas.
 - Usar `test/` en la raíz para scripts temporales de prueba.
 - Usar `scratch/` en la raíz para scripts de mantenimiento, organizados en subcategorías.
 
-### ❌ PROHIBIDO — VIOLACIONES COMUNES A EVITAR
-- **Nunca** crear carpetas `scratch/` dentro de `composeApp/src/` o carpetas de código fuente.
-- **Nunca** colocar archivos de lógica de negocio directamente en la raíz de `src/` sin una carpeta de feature.
-- **Nunca** duplicar componentes: si ya existe en `shared/`, importarlo; no copiarlo.
-- **Nunca** añadir archivos de modelo/tipo directamente dentro de carpetas de UI sin separación.
-- **Nunca** crear carpetas con nombres genéricos (`utils/`, `helpers/`, `misc/`) en la raíz del proyecto sin una categoría clara.
-- **Nunca** dejar archivos de código sueltos en la raíz de `src/` sin pertenecer a una carpeta semántica.
+**Prohibido**
 
-## Regla de Crecimiento de Archivos
-
-Como buena práctica, se debe **evitar normalmente que un archivo supere las 800 - 900 líneas**. El límite máximo permitido es de **1000 a 1200 líneas** (pudiendo llegar excepcionalmente hasta **1220 líneas**). Los archivos que superen las **1200 - 1220 líneas** son **deuda técnica activa** y el agente DEBE proponer su división en sub-componentes y registrarlo en el ROADMAP como tarea de refactorización pendiente.
-
-- **Límite Preferido**: Evitar exceder de 800 a 900 líneas por archivo.
-- **Límite Máximo Absoluto**: 1000 a 1200 líneas (máximo 1220 líneas excepcionales).
-- **Componentes y Screens**: Si un archivo supera las 1200 líneas, extraer sub-componentes en su carpeta de feature.
+- Crear carpetas `scratch/` o `test/` dentro de `composeApp/src/` o de cualquier carpeta de código fuente.
+- Colocar lógica de negocio directamente en la raíz de `src/` sin una carpeta de feature.
+- Duplicar componentes: si ya existen en `shared/`, se importan; no se copian.
+- Añadir modelos o tipos dentro de carpetas de UI sin separación.
+- Crear carpetas de nombres genéricos (`utils/`, `helpers/`, `misc/`) en la raíz sin categoría clara.
+- Dejar archivos de código sueltos en la raíz de `src/` sin pertenecer a una carpeta semántica.
