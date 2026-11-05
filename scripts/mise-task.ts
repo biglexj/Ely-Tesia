@@ -30,51 +30,81 @@ const appVersion = readPropertiesVersion(join(root, "gradle.properties"));
 const appName = "Ely-Tesia";
 const repository = "biglexj/Ely-Tesia";
 
-const help = `Ely-Tesia: mise <dev|build|release|publish> [opciones]
+/** Opciones admitidas por cada acción. Una opción no admitida es un error, nunca se ignora en silencio. */
+const ACTION_OPTIONS: Record<string, string[]> = {
+    dev: ["--plan"],
+    build: ["--plan"],
+    check: ["--plan"],
+    test: ["--plan"],
+    release: ["--plan"],
+    publish: ["--plan", "--check", "--yes"],
+};
+
+const help = `Ely-Tesia: mise <dev|build|check|test|release|publish> [opciones]
   dev      Ejecutar en modo desarrollo (:composeApp:run).
   build    Compilar ejecutable de escritorio (:composeApp:packageExe) sin instalador.
-  release  Generar instalador oficial Inno Setup en release/.
-  publish  [github|all] Publicar en GitHub y sincronizar ficha en Aurora.
+  check    Verificar la compilación de escritorio y Android sin empaquetar artefactos.
+  test     Ejecutar las pruebas de todos los destinos (:composeApp:allTests).
+  release  Generar instalador oficial Inno Setup en release/ sin publicar.
+  publish  Publicar la release ya construida en GitHub Releases (exige --yes).
   --plan   Mostrar los comandos o el plan sin ejecutar acciones ni escribir.
-  --check  Para publish: verificar requisitos locales y remotos sin escribir.
+  --check  Para publish: verificar requisitos locales en modo de solo lectura.
+  --yes    Para publish: confirmar de forma explicita la publicacion remota.
 
 Ejemplos:
   mise dev
   mise dev --plan
   mise build --plan
+  mise check
+  mise test
   mise release --plan
   mise publish --plan
-  mise publish github --plan
   mise publish --check
+  mise publish --yes
 `;
 
-async function handlePublish(args: string[]): Promise<number> {
-    const isPlan = args.includes("--plan");
-    const isCheck = args.includes("--check");
-    const positional = args.filter((arg) => !arg.startsWith("-"));
-    const channel = positional[0] ?? "all";
-
-    if (!["all", "github"].includes(channel)) {
-        throw new Error(`Canal desconocido: ${channel}. Usa 'github' o 'all'.`);
+/** Valida las opciones received. Devuelve el conjunto de opciones presentes. */
+function parseOptions(action: string, args: string[]): Set<string> {
+    const allowed = ACTION_OPTIONS[action];
+    const present = new Set<string>();
+    for (const arg of args) {
+        if (!arg.startsWith("-")) {
+            throw new Error(`Argumento no reconocido para '${action}': ${arg}`);
+        }
+        if (!allowed.includes(arg)) {
+            throw new Error(
+                `Opción no admitida para '${action}': ${arg}. Opciones válidas: ${allowed.join(", ")}.`,
+            );
+        }
+        present.add(arg);
     }
+    return present;
+}
 
-    const effectiveChannels = channel === "github" ? ["GitHub Releases"] : ["GitHub Releases", "Aurora Web (biglexj.com)"];
+function describeGradle(tasks: string[]): string {
+    return ["cmd", "/c", "gradlew.bat", ...tasks].join(" ");
+}
+
+async function handlePublish(args: string[]): Promise<number> {
+    const options = parseOptions("publish", args);
+    const isPlan = options.has("--plan");
+    const isCheck = options.has("--check");
+    const isConfirmed = options.has("--yes");
 
     console.log(`\n=== Publicación: ${appName} v${appVersion} ===`);
     console.log(`Repositorio : ${repository}`);
-    console.log(`Canales     : ${effectiveChannels.join(" + ")}`);
+    console.log("Canal       : GitHub Releases");
+
+    const plan = [
+        `1. Compilar los artefactos (instalador Windows y APK firmado) y calcular sus SHA-256.`,
+        `2. Actualizar la version centralizada en gradle.properties y en UpdateChecker.`,
+        `3. Crear el commit de release, la etiqueta ${"v" + appVersion} y enviarlos a origin.`,
+        `4. Crear la GitHub Release "${appName} ${appVersion}" con los artefactos y RELEASE_MESSAGE.md.`,
+    ];
 
     if (isPlan) {
         console.log("\n[Plan de publicación]");
-        console.log("1. Verificar que el repositorio esté en rama limpia y commit en remoto.");
-        console.log(`2. Comprobar instalador local en release/: ElyTesia-Setup-${appVersion}.exe (o variante).`);
-        console.log("3. Validar RELEASE_MESSAGE.md (notas de versión públicas sin secretos).");
-        console.log(`4. Crear tag git v${appVersion} y GitHub Release vía gh.`);
-        if (channel === "all") {
-            console.log("5. Sincronizar metadatos y enlace de descarga en Aurora (https://www.biglexj.com).");
-        } else {
-            console.log("5. Sincronización con Aurora omitida (canal explícito: github).");
-        }
+        plan.forEach((line) => console.log(line));
         console.log("\n(--plan completado: no se realizaron cambios ni consultas de red)");
         return 0;
     }
@@ -126,13 +156,24 @@ async function handlePublish(args: string[]): Promise<number> {
             console.warn("⚠️  RELEASE_MESSAGE.md no encontrado en la raíz.");
         }
 
-        console.log("\n(--check completado: modo solo lectura sin escrituras)");
+        console.log("\n(--check completado: modo de solo lectura, sin escrituras ni red)");
         return hasErrors ? 1 : 0;
     }
 
-    console.error("\n❌ Publicación bloqueada: Requiere confirmación y autorización explícita para publicar en producción.");
-    console.error("   Usa --plan para revisar los pasos previstos o --check para verificar el estado de los artefactos.");
-    return 1;
+    if (!isConfirmed) {
+        console.error("\n❌ Publicación no ejecutada: falta la confirmación explícita.");
+        console.error("   Revisa el plan y confirma con 'mise publish --yes'.");
+        plan.forEach((line) => console.error("   " + line));
+        return 1;
+    }
+
+    const psArgs = [
+        "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+        "-File", "./scripts/build-release.ps1", "-BuildInno",
+    ];
+    console.log(`\nPublicación autorizada.\nDirectorio: ${root}\nComando: ${psArgs.join(" ")}\n`);
+    const child = Bun.spawn(psArgs, { cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+    return (await child.exited) ?? 0;
 }
 
 export async function main(args = Bun.argv.slice(2)): Promise<number> {
@@ -142,11 +183,18 @@ export async function main(args = Bun.argv.slice(2)): Promise<number> {
         return 0;
     }
 
+    if (!ACTION_OPTIONS[action]) {
+        console.error(`Acción desconocida: ${action}.`);
+        console.error(help);
+        return 1;
+    }
+
     if (action === "publish") {
         return handlePublish(rest);
     }
 
-    const isPlan = rest.includes("--plan");
+    const options = parseOptions(action, rest);
+    const isPlan = options.has("--plan");
 
     if (action === "dev") {
         const cmd = ["cmd", "/c", "gradlew.bat", ":composeApp:run"];
@@ -166,10 +214,32 @@ export async function main(args = Bun.argv.slice(2)): Promise<number> {
         return (await child.exited) ?? 0;
     }
 
+    if (action === "check") {
+        const tasks = [":composeApp:compileKotlinDesktop", ":composeApp:compileDebugKotlinAndroid"];
+        console.log(`check ${appName}\nDirectorio: ${root}\nComando: ${describeGradle(tasks)}`);
+        if (isPlan) return 0;
+
+        console.log("\n==> Verificando la compilación de escritorio y Android...");
+        const child = Bun.spawn(["cmd", "/c", "gradlew.bat", ...tasks], {
+            cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit",
+        });
+        return (await child.exited) ?? 0;
+    }
+
+    if (action === "test") {
+        const cmd = ["cmd", "/c", "gradlew.bat", ":composeApp:allTests"];
+        console.log(`test ${appName}\nDirectorio: ${root}\nComando: ${cmd.join(" ")}`);
+        if (isPlan) return 0;
+
+        console.log("\n==> Ejecutando las pruebas de todos los destinos...");
+        const child = Bun.spawn(cmd, { cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+        return (await child.exited) ?? 0;
+    }
+
     if (action === "release") {
         const psArgs = [
             "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-            "-File", "./build-release.ps1", "local", "-BuildInno",
+            "-File", "./scripts/build-release.ps1", "-LocalOnly", "-BuildInno",
         ];
         console.log(`release ${appName}\nDirectorio: ${root}\nComando: ${psArgs.join(" ")}`);
         if (isPlan) return 0;
@@ -178,7 +248,7 @@ export async function main(args = Bun.argv.slice(2)): Promise<number> {
         return (await child.exited) ?? 0;
     }
 
-    throw new Error(`Acción desconocida: ${action}. Usa mise dev, mise build, mise release o mise publish.`);
+    throw new Error(`Acción desconocida: ${action}. Usa mise dev, mise build, mise check, mise test, mise release o mise publish.`);
 }
 
 if (import.meta.main) {

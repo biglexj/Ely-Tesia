@@ -1,27 +1,40 @@
-# 🎨 Regla de Lenguaje de Diseño — Material Expressive System
+---
+trigger: always_on
+---
 
-> [!CAUTION]
-> Esta regla es **CRÍTICA y no negociable** para todos los proyectos con interfaz gráfica (Compose Multiplatform, Android, Web). El agente DEBE utilizar el sistema de diseño **Material 3 Expressive (Material Expressive)** en lugar de Material UI clásico o componentes Material 3 obsoletos.
+# Lenguaje de diseño — Ely-Tesia
 
-## Principios de Material Expressive
+Regla puente. El lenguaje de diseño compartido vive en Core y **no se replica aquí**:
 
-1. **Expresividad Visual & Tipografía Dinámica**:
-   - Usar tipografías modernas (ej. Inter, Outfit, Roboto Flex) y contrastes expresivos en encabezados y títulos.
-   - Jerarquías tipográficas claras sin fuentes genéricas o por defecto del navegador.
+- [Lenguajes de diseño del ecosistema](../../../Docs/global/design/design_system.md): criterios comunes de composición, Android y escritorio.
+- [Textos de interfaz](../../../Docs/global/design/interface-writing.md): redacción de botones, ajustes, avisos y descripciones.
+- [Base de diseño del producto](../../../Docs/features/design-system/design-system-baseline.md) y [gestión de temas](../../../Docs/global/design/theme-management.md).
+- [Componentes](../../../Docs/global/design/components.md), [layouts y formularios](../../../Docs/global/design/layouts-and-forms.md) y [movimiento y accesibilidad](../../../Docs/global/design/motion-accessibility.md).
 
-2. **Componentes Expresivos**:
-   - Botones con bordes redondeados adaptativos, micro-animaciones suaves y estados de presión/hover interactivos.
-   - Tarjetas (Cards) con bordes suaves, contenedores elevados con tonos tonales HSL / Material You armónicos.
-   - Selectores y diálogos modulares con transiciones fluidas.
+La identidad visual de Ely-Tesia (tema oscuro con acentos audible, estela de movimiento y
+partículas) es propia del producto y se conserva: Core no la sustituye.
 
-3. **Interacciones y Notificaciones**:
-   - Banners de notificación e indicadores de estado no intrusivos integrados en la UI.
-   - Indicadores de carga expresivos (barras de progreso lineales dinámicas y spinners adaptativos).
+## Decisiones locales vigentes
 
-4. **Dimensionamiento de Diálogos y Modales en Móvil [OBLIGATORIO]**:
-   - En Android y dispositivos móviles, los diálogos modales DEBEN configurarse con `DialogProperties(usePlatformDefaultWidth = false)` y `fillMaxWidth(0.80f)` (ancho exacto del 80% de pantalla).
-   - Se prohíbe el uso de anchos angostos por defecto que causen compresión o saltos de línea no deseados en botones de acción.
+- **Modales en móvil**: los diálogos modales se configuran con
+  `DialogProperties(usePlatformDefaultWidth = false)` y `fillMaxWidth(0.80f)` (máximo
+  480.dp) para evitar botones comprimidos en pantallas estrechas. Es una decisión de
+  este producto, no un porcentaje universal del ecosistema.
+- **Paletas tonales**: se usan roles `primaryContainer`, `onPrimaryContainer` y
+  `surfaceContainerHighest`. Está prohibido el uso de colores primarios planos y
+  saturados (rojo puro `#FF0000`, azul puro `#0000FF`).
+- **Superficies con propósito**: las superficies planas son válidas cuando separan o
+  agrupan por proximidad; no se añade elevación ni fondo adicional por costumbre.
+- **Composición del reproductor**: la línea de tiempo continua, la estela de movimiento
+  vertical y las partículas del piano roll son identidad del producto y conservan su
+  comportamiento actual (deslizador sub-píxel, head glow y aislamiento de la fase de
+  dibujo).
+- **Temas de usuario**: los archivos `.elytheme.json` se validan contra
+  `docs/themes/theme-v1.schema.json` antes de instalarse. Ver
+  [docs/themes/](../../docs/themes/README.md).
 
-5. **Prohibición de Estilos Desactualizados**:
-   - **Prohibido** utilizar estilos planos de Material UI desfasados o layouts rígidos sin elevación ni padding dinámico.
-   - **Prohibido** utilizar colores primarios planos y rígidos (rojo puro #FF0000, azul puro #0000FF). Usar paletas tonales derivadas de Material 3 Expressive (`primaryContainer`, `onPrimaryContainer`, `surfaceContainerHighest`).
+## Verificación
+
+Aplicar la [calidad y entrega proporcionales](../../../Docs/global/quality/quality-baseline.md):
+un ajuste de espaciado o color no activa pruebas ni capturas; basta el build pertinente
+y una entrega breve.
