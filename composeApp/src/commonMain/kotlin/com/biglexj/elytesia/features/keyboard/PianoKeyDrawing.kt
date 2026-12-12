@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -17,10 +18,91 @@ import com.biglexj.elytesia.theme.ResolvedMusicTheme
 import com.biglexj.elytesia.theme.ThemeEffects
 
 /**
+ * Geometría precalculada para un rango de teclas [minPitch]..[maxPitch].
+ * Evita recalcular índices O(N) en cada tecla, nota visible y partícula a 60-144 FPS.
+ */
+internal class PianoKeyLayout(
+    val minPitch: Int,
+    val maxPitch: Int
+) {
+    private val safeMin = minPitch.coerceIn(0, 127)
+    private val safeMax = maxPitch.coerceIn(safeMin, 127)
+
+    val whiteKeyCount: Int
+    val whitePitches: IntArray
+    val blackPitches: IntArray
+    // Índice de tecla blanca (para teclas blancas) o de la tecla blanca inmediatamente a la izquierda (para teclas negras)
+    private val anchorWhiteIndex = IntArray(128)
+    private val blackLookup = BooleanArray(128)
+
+    init {
+        var whiteCount = 0
+        var blackCount = 0
+        for (p in safeMin..safeMax) {
+            if (PianoKeyDrawing.isBlackKey(p)) blackCount++ else whiteCount++
+        }
+        whiteKeyCount = whiteCount.coerceAtLeast(1)
+
+        val whites = IntArray(whiteCount)
+        val blacks = IntArray(blackCount)
+        var wIdx = 0
+        var bIdx = 0
+        for (p in safeMin..safeMax) {
+            val black = PianoKeyDrawing.isBlackKey(p)
+            blackLookup[p] = black
+            if (black) {
+                blacks[bIdx++] = p
+                anchorWhiteIndex[p] = (wIdx - 1).coerceAtLeast(0)
+            } else {
+                whites[wIdx] = p
+                anchorWhiteIndex[p] = wIdx
+                wIdx++
+            }
+        }
+        whitePitches = whites
+        blackPitches = blacks
+    }
+
+    fun isBlack(pitch: Int): Boolean =
+        if (pitch in 0..127) blackLookup[pitch] else PianoKeyDrawing.isBlackKey(pitch)
+
+    fun keyLeft(pitch: Int, whiteKeyWidth: Float, blackKeyWidth: Float): Float {
+        if (pitch !in 0..127) return 0f
+        return if (blackLookup[pitch]) {
+            (anchorWhiteIndex[pitch] + 1) * whiteKeyWidth - (blackKeyWidth * 0.5f)
+        } else {
+            anchorWhiteIndex[pitch] * whiteKeyWidth
+        }
+    }
+
+    fun whiteKeyLeft(pitch: Int, whiteKeyWidth: Float): Float =
+        if (pitch in 0..127) anchorWhiteIndex[pitch] * whiteKeyWidth else 0f
+
+    fun keyWidth(pitch: Int, whiteKeyWidth: Float, blackKeyWidth: Float): Float =
+        if (isBlack(pitch)) blackKeyWidth else whiteKeyWidth
+}
+
+/**
+ * Caché de mediciones de texto para las 7 notas naturales (activas e inactivas).
+ * Elimina 52 llamadas a TextMeasurer.measure por cada fotograma del teclado.
+ */
+internal class CachedNoteLabels(
+    val activeLayouts: Array<TextLayoutResult?>,
+    val inactiveLayouts: Array<TextLayoutResult?>
+)
+
+/**
  * Utilitarios de renderizado modular para teclas de piano y etiquetas (Material 3 Expressive).
  * Separa la lógica de dibujo de Canvas del composable de control táctil.
  */
 object PianoKeyDrawing {
+
+    private val WHITE_KEY_STROKE = Stroke(width = 1.2f)
+    private val BLACK_KEY_STROKE = Stroke(width = 1f)
+    private val SOLFEGE = arrayOf("Do", "Re", "Mi", "Fa", "Sol", "La", "Si")
+    private val LETTERS = arrayOf("C", "D", "E", "F", "G", "A", "B")
+    private val DEGREE_BY_PITCH_CLASS = intArrayOf(0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6)
+    private val INACTIVE_LABEL_COLOR = Color(0xFF0F172A)
 
     fun isBlackKey(pitch: Int): Boolean = when ((pitch % 12 + 12) % 12) {
         1, 3, 6, 8, 10 -> true
@@ -43,6 +125,34 @@ object PianoKeyDrawing {
         return index
     }
 
+    internal fun buildNoteLabelCache(
+        noteLabelMode: NoteLabelMode,
+        isSmallFont: Boolean,
+        textMeasurer: TextMeasurer
+    ): CachedNoteLabels {
+        val active = arrayOfNulls<TextLayoutResult>(7)
+        val inactive = arrayOfNulls<TextLayoutResult>(7)
+        if (noteLabelMode == NoteLabelMode.NONE) return CachedNoteLabels(active, inactive)
+
+        val fontSize = if (isSmallFont) 7.sp else 10.sp
+        val activeStyle = TextStyle(color = Color.White, fontSize = fontSize, fontWeight = FontWeight.Bold)
+        val inactiveStyle = TextStyle(color = INACTIVE_LABEL_COLOR, fontSize = fontSize, fontWeight = FontWeight.Bold)
+
+        for (degree in 0 until 7) {
+            val label = when (noteLabelMode) {
+                NoteLabelMode.SOLFEGE -> SOLFEGE[degree]
+                NoteLabelMode.LETTERS -> LETTERS[degree]
+                NoteLabelMode.NUMBERS -> (degree + 1).toString()
+                NoteLabelMode.NONE -> ""
+            }
+            if (label.isNotEmpty()) {
+                active[degree] = textMeasurer.measure(text = label, style = activeStyle, maxLines = 1)
+                inactive[degree] = textMeasurer.measure(text = label, style = inactiveStyle, maxLines = 1)
+            }
+        }
+        return CachedNoteLabels(active, inactive)
+    }
+
     /**
      * Renderiza una Tecla Blanca (Nota Natural) en el canvas.
      */
@@ -60,40 +170,54 @@ object PianoKeyDrawing {
         themeEffects: ThemeEffects,
         materialColors: ColorScheme
     ) {
+        val topLeft = Offset(left, 0f)
         val rectSize = Size(whiteKeyWidth, height)
-        val fillBrush = when {
-            isWrong -> Brush.verticalGradient(
-                listOf(musicTheme.wrongNote.copy(alpha = 0.45f), musicTheme.wrongNote)
+        when {
+            isWrong -> drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(musicTheme.wrongNote.copy(alpha = 0.45f), musicTheme.wrongNote)
+                ),
+                topLeft = topLeft,
+                size = rectSize
             )
             isSongActive -> {
                 val trackColor = HandColorResolver.color(musicTheme, pitch, songTrack)
-                Brush.verticalGradient(
-                    listOf(trackColor.copy(alpha = themeEffects.pressedGlow.coerceIn(0.15f, 0.85f)), trackColor)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        listOf(trackColor.copy(alpha = themeEffects.pressedGlow.coerceIn(0.15f, 0.85f)), trackColor)
+                    ),
+                    topLeft = topLeft,
+                    size = rectSize
                 )
             }
             isUserActive -> {
                 val latchedColor = userTrack?.let { HandColorResolver.color(musicTheme, pitch, it) }
                     ?: musicTheme.whiteKeyPressed
-                Brush.verticalGradient(
-                    listOf(latchedColor.copy(alpha = themeEffects.pressedGlow.coerceIn(0.15f, 0.85f)), latchedColor)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        listOf(latchedColor.copy(alpha = themeEffects.pressedGlow.coerceIn(0.15f, 0.85f)), latchedColor)
+                    ),
+                    topLeft = topLeft,
+                    size = rectSize
                 )
             }
-            else -> Brush.verticalGradient(
-                listOf(musicTheme.whiteKey, musicTheme.whiteKey)
+            else -> drawRect(
+                color = musicTheme.whiteKey,
+                topLeft = topLeft,
+                size = rectSize
             )
         }
 
-        drawRect(brush = fillBrush, topLeft = Offset(left, 0f), size = rectSize)
         drawRect(
             color = materialColors.outline.copy(alpha = 0.35f),
-            topLeft = Offset(left, 0f),
+            topLeft = topLeft,
             size = rectSize,
-            style = Stroke(width = 1.2f)
+            style = WHITE_KEY_STROKE
         )
     }
 
     /**
-     * Renderiza una Teclas Negras (Sostenidos y Bemoles) en el canvas.
+     * Renderiza una Tecla Negra (Sostenidos y Bemoles) en el canvas.
      */
     fun DrawScope.drawBlackKey(
         left: Float,
@@ -106,78 +230,70 @@ object PianoKeyDrawing {
         themeEffects: ThemeEffects,
         materialColors: ColorScheme
     ) {
-        val size = Size(blackKeyWidth, blackKeyHeight)
-        val fillBrush = when {
-            isWrong -> Brush.verticalGradient(
-                listOf(musicTheme.wrongNote, musicTheme.wrongNote.copy(alpha = 0.55f))
+        val topLeft = Offset(left, 0f)
+        val rectSize = Size(blackKeyWidth, blackKeyHeight)
+        when {
+            isWrong -> drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(musicTheme.wrongNote, musicTheme.wrongNote.copy(alpha = 0.55f))
+                ),
+                topLeft = topLeft,
+                size = rectSize
             )
             isSongActive || isUserActive -> {
                 val latchedColor = musicTheme.blackKeyPressed
-                Brush.verticalGradient(
-                    listOf(latchedColor, latchedColor.copy(alpha = themeEffects.pressedGlow.coerceIn(0.2f, 0.85f)))
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        listOf(latchedColor, latchedColor.copy(alpha = themeEffects.pressedGlow.coerceIn(0.2f, 0.85f)))
+                    ),
+                    topLeft = topLeft,
+                    size = rectSize
                 )
             }
-            else -> Brush.verticalGradient(
-                listOf(musicTheme.blackKey, musicTheme.blackKey)
+            else -> drawRect(
+                color = musicTheme.blackKey,
+                topLeft = topLeft,
+                size = rectSize
             )
         }
 
-        drawRect(brush = fillBrush, topLeft = Offset(left, 0f), size = size)
         drawRect(
             color = materialColors.outline,
-            topLeft = Offset(left, 0f),
-            size = size,
-            style = Stroke(width = 1f)
+            topLeft = topLeft,
+            size = rectSize,
+            style = BLACK_KEY_STROKE
         )
     }
 
     /**
-     * Renderiza las etiquetas solfeo/letras sobre las teclas blancas.
+     * Renderiza las etiquetas solfeo/letras sobre las teclas blancas usando layout cacheado.
      */
-    fun DrawScope.drawNoteLabels(
-        minPitch: Int,
-        maxPitch: Int,
+    internal fun DrawScope.drawNoteLabels(
+        layout: PianoKeyLayout,
         whiteKeyWidth: Float,
         height: Float,
-        noteLabelMode: NoteLabelMode,
+        cachedLabels: CachedNoteLabels,
         userActiveKeys: Set<Int>,
         songActiveKeys: Map<Int, Int>,
-        wrongUserKeys: Set<Int>,
-        textMeasurer: TextMeasurer,
-        materialColors: ColorScheme
+        wrongUserKeys: Set<Int>
     ) {
-        val solfege = listOf("Do", "Re", "Mi", "Fa", "Sol", "La", "Si")
-        val letters = listOf("C", "D", "E", "F", "G", "A", "B")
-        val naturalPitchClasses = listOf(0, 2, 4, 5, 7, 9, 11)
-
-        for (pitch in minPitch..maxPitch) {
-            if (isBlackKey(pitch)) continue
-            val degree = naturalPitchClasses.indexOf((pitch % 12 + 12) % 12)
+        val whites = layout.whitePitches
+        for (i in whites.indices) {
+            val pitch = whites[i]
+            val degree = DEGREE_BY_PITCH_CLASS[(pitch % 12 + 12) % 12]
             if (degree < 0) continue
-            val label = when (noteLabelMode) {
-                NoteLabelMode.SOLFEGE -> solfege[degree]
-                NoteLabelMode.LETTERS -> letters[degree]
-                NoteLabelMode.NUMBERS -> (degree + 1).toString()
-                NoteLabelMode.NONE -> ""
-            }
-            if (label.isEmpty()) continue
 
             val isActive = pitch in userActiveKeys || pitch in songActiveKeys || pitch in wrongUserKeys
-            val layout = textMeasurer.measure(
-                text = label,
-                style = TextStyle(
-                    color = if (isActive) Color.White else Color(0xFF0F172A),
-                    fontSize = if (whiteKeyWidth < 18f) 7.sp else 10.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                maxLines = 1
-            )
-            val left = getWhiteKeyIndex(pitch, minPitch) * whiteKeyWidth
+            val textLayout = if (isActive) cachedLabels.activeLayouts[degree] else cachedLabels.inactiveLayouts[degree]
+                ?: continue
+            if (textLayout == null) continue
+
+            val left = layout.whiteKeyLeft(pitch, whiteKeyWidth)
             drawText(
-                textLayoutResult = layout,
+                textLayoutResult = textLayout,
                 topLeft = Offset(
-                    left + (whiteKeyWidth - layout.size.width) / 2f,
-                    height - layout.size.height - 6f
+                    left + (whiteKeyWidth - textLayout.size.width) * 0.5f,
+                    height - textLayout.size.height - 6f
                 )
             )
         }

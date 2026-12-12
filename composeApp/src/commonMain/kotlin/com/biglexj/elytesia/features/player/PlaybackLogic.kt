@@ -44,6 +44,18 @@ internal object PlaybackLogic {
             }
         }
 
+        inline fun forEachActiveNote(timeMs: Long, action: (NoteEvent) -> Unit) {
+            val endExclusive = upperBoundStart(timeMs)
+            val start = firstPrefixEndAtLeast(timeMs)
+            if (start >= endExclusive) return
+            for (i in start until endExclusive) {
+                val note = sortedNotes[i]
+                if (timeMs >= note.startTimeMs && timeMs < note.startTimeMs + note.durationMs) {
+                    action(note)
+                }
+            }
+        }
+
         fun visibleNotesAt(timeMs: Long, timeWindowMs: Long): List<NoteEvent> {
             val windowEndMs = timeMs + timeWindowMs
             val endExclusive = upperBoundStart(windowEndMs)

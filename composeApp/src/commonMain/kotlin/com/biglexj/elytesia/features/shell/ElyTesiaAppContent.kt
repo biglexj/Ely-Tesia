@@ -37,8 +37,11 @@ import com.biglexj.elytesia.theme.*
 import com.biglexj.elytesia.update.UpdateChecker
 import com.biglexj.elytesia.update.UpdateModalDialog
 import com.biglexj.elytesia.update.UpdateResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ElyTesiaAppContent(
@@ -71,12 +74,37 @@ internal fun ElyTesiaAppContent(
         }
     }
 
-    var selectedThemeId by remember { mutableStateOf(restoredState?.selectedThemeId ?: ThemeDefaults.Aurora.id) }
+    var selectedThemeId by remember {
+        mutableStateOf(
+            restoredState?.selectedThemeId?.let {
+                if (it == "com.biglexj.high-contrast") ThemeDefaults.Aurora.id else it
+            } ?: ThemeDefaults.Aurora.id
+        )
+    }
+    var colorMode by remember { mutableStateOf(restoredState?.colorMode ?: ThemeMode.AUTO) }
     var useDynamicColor by remember { mutableStateOf(restoredState?.useDynamicColor ?: false) }
-    val activeTheme = installedThemes.firstOrNull { it.id == selectedThemeId } ?: ThemeDefaults.Aurora
-    val platformColorScheme = rememberPlatformColorScheme(enabled = useDynamicColor, darkTheme = activeTheme.mode == ThemeMode.DARK)
+    val systemInDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val effectiveDark = when (colorMode) {
+        ThemeMode.AUTO -> systemInDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    val activeTheme = if (selectedThemeId == ThemeDefaults.Aurora.id || selectedThemeId == ThemeDefaults.Classic.id) {
+        ThemeDefaults.resolve(selectedThemeId, effectiveDark)
+    } else {
+        installedThemes.firstOrNull { it.id == selectedThemeId } ?: ThemeDefaults.resolve(ThemeDefaults.Aurora.id, effectiveDark)
+    }
+    val platformColorScheme = rememberPlatformColorScheme(enabled = useDynamicColor, darkTheme = effectiveDark)
 
+    var isSidebarVisible by remember { mutableStateOf(true) }
     var activeSidebar by remember { mutableStateOf<SidebarMode?>(SidebarMode.BIBLIOTECA) }
+    val closeAllMenus = {
+        isSidebarVisible = false
+        activeSidebar = null
+    }
+    val onSidebarModeClick: (SidebarMode) -> Unit = { mode ->
+        activeSidebar = if (activeSidebar == mode) null else mode
+    }
     val demoSongs = remember { DemoSongs.all }
     val customSongs = remember {
         mutableStateListOf<Song>().apply {
@@ -121,7 +149,7 @@ internal fun ElyTesiaAppContent(
                 currentTimeMs = 0L
                 currentTimeFractionalMs = 0f
                 isPlaying = false
-                activeSidebar = null
+                closeAllMenus()
             }
         }
     } else null
@@ -171,8 +199,8 @@ internal fun ElyTesiaAppContent(
     var lastEvaluatedPitch by remember { mutableStateOf<Int?>(null) }
 
     val activeKeys = remember { mutableStateMapOf<Int, Int>() }
-    val userActiveKeys = remember { mutableStateListOf<Int>() }
-    val wrongUserKeys = remember { mutableStateListOf<Int>() }
+    var userActiveKeys by remember { mutableStateOf(emptySet<Int>()) }
+    var wrongUserKeys by remember { mutableStateOf(emptySet<Int>()) }
 
     // Estos valores pueden cambiar mientras el reloj sigue activo. Se actualizan sin
     // reiniciar la corrutina de reproducción en cada ajuste de práctica.
@@ -185,8 +213,9 @@ internal fun ElyTesiaAppContent(
     val currentSelectedDevice by rememberUpdatedState(selectedDevice)
     val currentHandMode by rememberUpdatedState(handMode)
     val currentInternalSoundEnabled by rememberUpdatedState(internalSoundEnabled)
+    val currentSpeedMultiplier by rememberUpdatedState(speedMultiplier)
 
-    // Persistencia automática de estado: guarda en disco cuando cambia cualquier campo relevante
+    // Persistencia automática de estado en segundo plano (sin bloquear el hilo de UI)
     LaunchedEffect(localStorage) {
         snapshotFlow {
             // Captura todos los estados observables que deben persistirse
@@ -194,12 +223,13 @@ internal fun ElyTesiaAppContent(
                 customSongs.size,
                 installedThemes.size,
                 selectedThemeId.hashCode(),
+                colorMode.ordinal,
                 useDynamicColor.hashCode(),
                 internalSoundEnabled.hashCode(),
                 minPitch,
                 maxPitch
             )
-        }.collect {
+        }.drop(1).collect {
             val state = com.biglexj.elytesia.storage.SavedAppState(
                 minPitch = minPitch,
                 maxPitch = maxPitch,
@@ -209,13 +239,16 @@ internal fun ElyTesiaAppContent(
                 selectedSongName = loadedSong?.name,
                 selectedInstrument = selectedInstrument.name,
                 selectedThemeId = selectedThemeId,
+                colorMode = colorMode,
                 useDynamicColor = useDynamicColor,
                 importedThemes = installedThemes
                     .filter { !it.builtIn }
                     .mapNotNull { runCatching { ThemeJsonCodec.encode(it) }.getOrNull() },
                 songs = customSongs.toList()
             )
-            localStorage.write(AppStateCodec.encode(state))
+            withContext(Dispatchers.IO) {
+                localStorage.write(AppStateCodec.encode(state))
+            }
         }
     }
 
@@ -240,6 +273,9 @@ internal fun ElyTesiaAppContent(
             )
         }
     }
+    val songTimeline = remember(effectiveSong) {
+        effectiveSong?.let { PlaybackLogic.TimelineIndex(it.notes) }
+    }
 
     // Inicialización del motor de audio y MIDI
     LaunchedEffect(Unit) {
@@ -253,6 +289,11 @@ internal fun ElyTesiaAppContent(
     // Propagar cambio de instrumento al sintetizador en tiempo real
     LaunchedEffect(selectedInstrument) {
         midiDeviceManager.selectInstrument(selectedInstrument)
+    }
+
+    // Sincronizar salida de sonido virtual con el motor MIDI de plataforma
+    LaunchedEffect(internalSoundEnabled) {
+        midiDeviceManager.setInternalSoundEnabled(internalSoundEnabled)
     }
 
     // Abrir y conectar el dispositivo MIDI seleccionado
@@ -272,26 +313,30 @@ internal fun ElyTesiaAppContent(
     }
 
 
-    // Playback Loop Clock
-    LaunchedEffect(isPlaying, effectiveSong, speedMultiplier) {
-        if (!isPlaying || effectiveSong == null) return@LaunchedEffect
+    // Playback Loop Clock (sin asignaciones por fotograma y sin reiniciar al ajustar BPM)
+    LaunchedEffect(isPlaying, effectiveSong, songTimeline) {
         val song = effectiveSong
-        val timeline = PlaybackLogic.TimelineIndex(song.notes)
+        val timeline = songTimeline
+        if (!isPlaying || song == null || timeline == null) return@LaunchedEffect
 
         var lastTime = withFrameNanos { it }
-        var playingNotes = emptyMap<Int, NoteEvent>()
-        var previousActiveKeys = emptyMap<Int, Int>()
+        val playingNotes = HashMap<Int, NoteEvent>(16)
+        val activeNotesByPitch = HashMap<Int, NoteEvent>(16)
+        val nextActiveKeys = HashMap<Int, Int>(16)
+        val previousActiveKeys = HashMap<Int, Int>(16)
+        val stoppedPitches = ArrayList<Int>(16)
 
         try {
             while (isPlaying) {
                 val now = withFrameNanos { it }
-                val deltaMs = ((now - lastTime) / 1_000_000.0 * speedMultiplier).toFloat()
+                val deltaMs = ((now - lastTime) / 1_000_000.0 * currentSpeedMultiplier).toFloat()
                 lastTime = now
 
                 if (!currentWaitMode && !currentLoopWaitingForMidi && currentLoopCountdown == null) {
                     currentTimeFractionalMs += deltaMs
                     val currentMs = currentTimeFractionalMs.toLong()
-                    if (currentMs != currentTimeMs) {
+                    // Actualizar el reloj del encabezado solo al cambiar de segundo (1 Hz en vez de 60+ Hz)
+                    if (currentMs / 1000L != currentTimeMs / 1000L) {
                         currentTimeMs = currentMs
                     }
 
@@ -301,9 +346,9 @@ internal fun ElyTesiaAppContent(
                         currentTimeFractionalMs = targetStart
                         currentTimeMs = targetStart.toLong()
                         playingNotes.keys.forEach { midiDeviceManager.playNoteDirect(it, 0) }
-                        playingNotes = emptyMap()
+                        playingNotes.clear()
                         activeKeys.clear()
-                        previousActiveKeys = emptyMap()
+                        previousActiveKeys.clear()
                         lastTime = withFrameNanos { it }
                     } else if (currentTimeFractionalMs >= song.durationMs) {
                         if (currentLoopEnabled) {
@@ -311,9 +356,9 @@ internal fun ElyTesiaAppContent(
                             currentTimeFractionalMs = targetStart
                             currentTimeMs = targetStart.toLong()
                             playingNotes.keys.forEach { midiDeviceManager.playNoteDirect(it, 0) }
-                            playingNotes = emptyMap()
+                            playingNotes.clear()
                             activeKeys.clear()
-                            previousActiveKeys = emptyMap()
+                            previousActiveKeys.clear()
 
                             // Conteo regresivo (3, 2, 1) antes de reiniciar bucle
                             loopCountdown = 3
@@ -341,61 +386,71 @@ internal fun ElyTesiaAppContent(
                             currentTimeFractionalMs = 0f
                             currentTimeMs = 0L
                             activeKeys.clear()
-                            previousActiveKeys = emptyMap()
+                            previousActiveKeys.clear()
                             break
                         }
                     }
                 }
 
                 val currentMs = currentTimeFractionalMs.toLong()
-                val currentActiveNotes = timeline.activeNotesAt(currentMs)
+                val handFilter = currentHandMode
+                val soundEnabled = currentInternalSoundEnabled
+                nextActiveKeys.clear()
+                activeNotesByPitch.clear()
 
-                // Filtrar por mano activa: solo las notas de la mano seleccionada son "activas"
-                val practiceNotes = when (currentHandMode) {
-                    HandMode.MANO_IZQUIERDA -> currentActiveNotes.filter {
-                        com.biglexj.elytesia.theme.HandColorResolver.isLeftHand(it.pitch, it.track)
+                timeline.forEachActiveNote(currentMs) { note ->
+                    val matchesHand = when (handFilter) {
+                        HandMode.MANO_IZQUIERDA -> HandColorResolver.isLeftHand(note.pitch, note.track)
+                        HandMode.MANO_DERECHA -> !HandColorResolver.isLeftHand(note.pitch, note.track)
+                        HandMode.AMBAS -> true
                     }
-                    HandMode.MANO_DERECHA -> currentActiveNotes.filter {
-                        !com.biglexj.elytesia.theme.HandColorResolver.isLeftHand(it.pitch, it.track)
+                    if (matchesHand) {
+                        nextActiveKeys[note.pitch] = note.track
                     }
-                    HandMode.AMBAS -> currentActiveNotes
+                    if (soundEnabled) {
+                        val existing = activeNotesByPitch[note.pitch]
+                        if (existing == null || note.startTimeMs > existing.startTimeMs) {
+                            activeNotesByPitch[note.pitch] = note
+                        }
+                    }
                 }
 
-                val nextActiveKeys = practiceNotes.associate { note -> note.pitch to note.track }
                 if (nextActiveKeys != previousActiveKeys) {
                     activeKeys.clear()
                     activeKeys.putAll(nextActiveKeys)
-                    previousActiveKeys = nextActiveKeys
+                    previousActiveKeys.clear()
+                    previousActiveKeys.putAll(nextActiveKeys)
                 }
 
-                if (currentInternalSoundEnabled) {
-                    val activeNotesByPitch = currentActiveNotes
-                        .groupBy { it.pitch }
-                        .mapValues { (_, notes) -> notes.maxByOrNull { it.startTimeMs } ?: notes.first() }
-
+                if (soundEnabled) {
                     // 1. Apagar notas que finalizaron
-                    val stoppedPitches = playingNotes.keys - activeNotesByPitch.keys
-                    for (pitch in stoppedPitches) {
+                    stoppedPitches.clear()
+                    for (pitch in playingNotes.keys) {
+                        if (!activeNotesByPitch.containsKey(pitch)) {
+                            stoppedPitches.add(pitch)
+                        }
+                    }
+                    for (i in stoppedPitches.indices) {
+                        val pitch = stoppedPitches[i]
                         midiDeviceManager.playNoteDirect(pitch, 0)
+                        playingNotes.remove(pitch)
                     }
 
                     // 2. Iniciar notas nuevas o re-disparar notas repetidas consecutivas en la misma tecla
                     for ((pitch, activeNote) in activeNotesByPitch) {
                         val previousNote = playingNotes[pitch]
                         if (previousNote == null) {
-                            // Nota nueva
                             midiDeviceManager.playNoteDirect(pitch, activeNote.velocity)
+                            playingNotes[pitch] = activeNote
                         } else if (previousNote != activeNote) {
-                            // Nota repetida consecutiva (ej. Mi-Mi-Mi) -> re-disparo con ataque percusivo
                             midiDeviceManager.playNoteDirect(pitch, 0)
                             midiDeviceManager.playNoteDirect(pitch, activeNote.velocity)
+                            playingNotes[pitch] = activeNote
                         }
                     }
-
-                    playingNotes = activeNotesByPitch
                 } else if (playingNotes.isNotEmpty()) {
                     playingNotes.keys.forEach { midiDeviceManager.playNoteDirect(it, 0) }
-                    playingNotes = emptyMap()
+                    playingNotes.clear()
                 }
             }
         } catch (e: Exception) {
@@ -413,55 +468,61 @@ internal fun ElyTesiaAppContent(
         val colors = MaterialTheme.colorScheme
 
         Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize()
+            ) {
                 val isCompact = maxWidth < 600.dp
                 val isCompactHeight = maxHeight < 480.dp
 
                 Row(modifier = Modifier.fillMaxSize().background(colors.background)) {
                     // Navigation Sidebar + Panel: En Desktop (side-by-side)
-                    if (!isCompact && activeSidebar != null) {
+                    if (!isCompact && isSidebarVisible) {
                         SidebarNavigation(
                             selectedMode = activeSidebar,
-                            onModeSelected = { activeSidebar = it },
+                            onModeSelected = onSidebarModeClick,
                             onShowToast = { toastMessage = it },
                             onShowUpdateModal = { updateModalResult = it }
                         )
-                        // Panel de contenido del sidebar seleccionado
-                        Box(
-                            modifier = Modifier
-                                .width(320.dp)
-                                .fillMaxHeight()
-                                .background(colors.surface)
-                        ) {
-                            SidebarContentPanel(
-                                activeSidebar = activeSidebar,
-                                demoSongs = allSongs,
-                                loadedSong = loadedSong,
-                                selectedInstrument = selectedInstrument,
-                                availableDevices = availableDevices,
-                                selectedDevice = selectedDevice,
-                                internalSoundEnabled = internalSoundEnabled,
-                                installedThemes = installedThemes,
-                                selectedThemeId = selectedThemeId,
-                                useDynamicColor = useDynamicColor,
-                                onRequestMidiFile = effectiveRequestMidi,
-                                onRequestThemeFile = onRequestThemeFile,
-                                onRequestExportTheme = onRequestExportTheme,
-                                onSelectSong = { song ->
-                                    loadedSong = song
-                                    loadedSongName = song.name
-                                    currentTimeMs = 0L
-                                    isPlaying = false
-                                    activeSidebar = null
-                                },
-                                onSelectInstrument = { selectedInstrument = it },
-                                onSelectMidiDevice = { selectedDevice = it },
-                                onRefreshMidiDevices = { availableDevices = midiDeviceManager.getAvailableDevices() },
-                                onToggleInternalSound = { internalSoundEnabled = it },
-                                onStartMappingMode = { mappingMode = true; mappingStep = 0 },
-                                onSelectTheme = { selectedThemeId = it },
-                                onToggleDynamicColor = { useDynamicColor = it }
-                            )
+                        // Panel de contenido del submenú seleccionado (se cierra al pulsar de nuevo el mismo botón)
+                        if (activeSidebar != null) {
+                            Box(
+                                modifier = Modifier
+                                    .width(320.dp)
+                                    .fillMaxHeight()
+                                    .background(colors.surface)
+                            ) {
+                                SidebarContentPanel(
+                                    activeSidebar = activeSidebar,
+                                    demoSongs = allSongs,
+                                    loadedSong = loadedSong,
+                                    selectedInstrument = selectedInstrument,
+                                    availableDevices = availableDevices,
+                                    selectedDevice = selectedDevice,
+                                    internalSoundEnabled = internalSoundEnabled,
+                                    installedThemes = installedThemes,
+                                    selectedThemeId = selectedThemeId,
+                                    colorMode = colorMode,
+                                    useDynamicColor = useDynamicColor,
+                                    onRequestMidiFile = effectiveRequestMidi,
+                                    onRequestThemeFile = onRequestThemeFile,
+                                    onRequestExportTheme = onRequestExportTheme,
+                                    onSelectSong = { song ->
+                                        loadedSong = song
+                                        loadedSongName = song.name
+                                        currentTimeMs = 0L
+                                        isPlaying = false
+                                        closeAllMenus()
+                                    },
+                                    onSelectInstrument = { selectedInstrument = it },
+                                    onSelectMidiDevice = { selectedDevice = it },
+                                    onRefreshMidiDevices = { availableDevices = midiDeviceManager.getAvailableDevices() },
+                                    onToggleInternalSound = { internalSoundEnabled = it },
+                                    onStartMappingMode = { mappingMode = true; mappingStep = 0 },
+                                    onSelectTheme = { selectedThemeId = it },
+                                    onSelectColorMode = { colorMode = it },
+                                    onToggleDynamicColor = { useDynamicColor = it }
+                                )
+                            }
                         }
                     }
 
@@ -472,9 +533,14 @@ internal fun ElyTesiaAppContent(
                             loadedSong = loadedSong,
                             currentTimeMsProvider = { currentTimeMs },
                             activeTheme = activeTheme,
-                            isSidebarOpen = activeSidebar != null,
+                            isSidebarOpen = isSidebarVisible,
                             onToggleSidebar = {
-                                activeSidebar = if (activeSidebar != null) null else SidebarMode.BIBLIOTECA
+                                if (isSidebarVisible) {
+                                    closeAllMenus()
+                                } else {
+                                    isSidebarVisible = true
+                                    activeSidebar = SidebarMode.BIBLIOTECA
+                                }
                             }
                         )
 
@@ -483,7 +549,21 @@ internal fun ElyTesiaAppContent(
                             // Piano View Workspace
                             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                                 // Piano Roll Cascade Canvas con Overlay de Bucle
-                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            if (isSidebarVisible) {
+                                                closeAllMenus()
+                                            } else {
+                                                isPlaying = !isPlaying
+                                            }
+                                        }
+                                ) {
                                     PianoRollCanvas(
                                         notes = effectiveSong?.notes.orEmpty(),
                                         currentTimeMsProvider = { currentTimeFractionalMs },
@@ -532,12 +612,12 @@ internal fun ElyTesiaAppContent(
                                 // Interactive Piano Keyboard
                                 PianoKeyboard(
                                     songActiveKeys = activeKeys,
-                                    userActiveKeys = userActiveKeys.toSet(),
-                                    wrongUserKeys = wrongUserKeys.toSet(),
+                                    userActiveKeys = userActiveKeys,
+                                    wrongUserKeys = wrongUserKeys,
                                     onKeyAction = { pitch, isPressed ->
                                         if (isPressed) {
                                             isLoopWaitingForMidi = false
-                                            userActiveKeys.add(pitch)
+                                            userActiveKeys = userActiveKeys + pitch
                                             lastEvaluatedPitch = pitch
                                             midiDeviceManager.playNoteDirect(pitch, 90)
                                             if (activeKeys.containsKey(pitch)) {
@@ -546,11 +626,11 @@ internal fun ElyTesiaAppContent(
                                             } else {
                                                 wrongNotesCount++
                                                 currentStreak = 0
-                                                wrongUserKeys.add(pitch)
+                                                wrongUserKeys = wrongUserKeys + pitch
                                             }
                                         } else {
-                                            userActiveKeys.remove(pitch)
-                                            wrongUserKeys.remove(pitch)
+                                            userActiveKeys = userActiveKeys - pitch
+                                            wrongUserKeys = wrongUserKeys - pitch
                                             midiDeviceManager.playNoteDirect(pitch, 0)
                                         }
                                     },
@@ -568,7 +648,7 @@ internal fun ElyTesiaAppContent(
                             onPlayToggle = {
                                 isPlaying = !isPlaying
                                 if (isPlaying) {
-                                    activeSidebar = null // Cierra todo el sidebar al reproducir
+                                    closeAllMenus() // Cierra todo el sidebar al reproducir
                                 }
                             },
                             onStop = {
@@ -603,8 +683,8 @@ internal fun ElyTesiaAppContent(
                             onCycleNoteLabelMode = { noteLabelMode = noteLabelMode.next() },
                             loopStartMs = loopStartMs,
                             loopEndMs = loopEndMs,
-                            onSetLoopStart = { loopStartMs = currentTimeMs },
-                            onSetLoopEnd = { loopEndMs = currentTimeMs },
+                            onSetLoopStart = { loopStartMs = currentTimeFractionalMs.toLong() },
+                            onSetLoopEnd = { loopEndMs = currentTimeFractionalMs.toLong() },
                             onClearLoopAB = {
                                 loopStartMs = null
                                 loopEndMs = null
@@ -615,7 +695,7 @@ internal fun ElyTesiaAppContent(
                 }
 
                 // Overlay Drawer flotante para pantallas móviles (isCompact == true)
-                if (isCompact && activeSidebar != null) {
+                if (isCompact && isSidebarVisible) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -623,12 +703,15 @@ internal fun ElyTesiaAppContent(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
-                            ) { activeSidebar = null }
+                            ) { closeAllMenus() }
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .fillMaxWidth(0.92f)
+                                .then(
+                                    if (activeSidebar != null) Modifier.fillMaxWidth(0.92f)
+                                    else Modifier.wrapContentWidth()
+                                )
                                 .background(colors.surface)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -637,40 +720,44 @@ internal fun ElyTesiaAppContent(
                         ) {
                             SidebarNavigation(
                                 selectedMode = activeSidebar,
-                                onModeSelected = { activeSidebar = it },
+                                onModeSelected = onSidebarModeClick,
                                 onShowToast = { toastMessage = it },
                                 onShowUpdateModal = { updateModalResult = it }
                             )
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                SidebarContentPanel(
-                                    activeSidebar = activeSidebar,
-                                    demoSongs = allSongs,
-                                    loadedSong = loadedSong,
-                                    selectedInstrument = selectedInstrument,
-                                    availableDevices = availableDevices,
-                                    selectedDevice = selectedDevice,
-                                    internalSoundEnabled = internalSoundEnabled,
-                                    installedThemes = installedThemes,
-                                    selectedThemeId = selectedThemeId,
-                                    useDynamicColor = useDynamicColor,
-                                    onRequestMidiFile = effectiveRequestMidi,
-                                    onRequestThemeFile = onRequestThemeFile,
-                                    onRequestExportTheme = onRequestExportTheme,
-                                    onSelectSong = { song ->
-                                        loadedSong = song
-                                        loadedSongName = song.name
-                                        currentTimeMs = 0L
-                                        isPlaying = false
-                                        activeSidebar = null
-                                    },
-                                    onSelectInstrument = { selectedInstrument = it },
-                                    onSelectMidiDevice = { selectedDevice = it },
-                                    onRefreshMidiDevices = { availableDevices = midiDeviceManager.getAvailableDevices() },
-                                    onToggleInternalSound = { internalSoundEnabled = it },
-                                    onStartMappingMode = { mappingMode = true; mappingStep = 0 },
-                                    onSelectTheme = { selectedThemeId = it },
-                                    onToggleDynamicColor = { useDynamicColor = it }
-                                )
+                            if (activeSidebar != null) {
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    SidebarContentPanel(
+                                        activeSidebar = activeSidebar,
+                                        demoSongs = allSongs,
+                                        loadedSong = loadedSong,
+                                        selectedInstrument = selectedInstrument,
+                                        availableDevices = availableDevices,
+                                        selectedDevice = selectedDevice,
+                                        internalSoundEnabled = internalSoundEnabled,
+                                        installedThemes = installedThemes,
+                                        selectedThemeId = selectedThemeId,
+                                        colorMode = colorMode,
+                                        useDynamicColor = useDynamicColor,
+                                        onRequestMidiFile = effectiveRequestMidi,
+                                        onRequestThemeFile = onRequestThemeFile,
+                                        onRequestExportTheme = onRequestExportTheme,
+                                        onSelectSong = { song ->
+                                            loadedSong = song
+                                            loadedSongName = song.name
+                                            currentTimeMs = 0L
+                                            isPlaying = false
+                                            closeAllMenus()
+                                        },
+                                        onSelectInstrument = { selectedInstrument = it },
+                                        onSelectMidiDevice = { selectedDevice = it },
+                                        onRefreshMidiDevices = { availableDevices = midiDeviceManager.getAvailableDevices() },
+                                        onToggleInternalSound = { internalSoundEnabled = it },
+                                        onStartMappingMode = { mappingMode = true; mappingStep = 0 },
+                                        onSelectTheme = { selectedThemeId = it },
+                                        onSelectColorMode = { colorMode = it },
+                                        onToggleDynamicColor = { useDynamicColor = it }
+                                    )
+                                }
                             }
                         }
                     }
@@ -718,6 +805,7 @@ internal fun SidebarContentPanel(
     internalSoundEnabled: Boolean,
     installedThemes: List<ElyThemeDefinition>,
     selectedThemeId: String,
+    colorMode: ThemeMode,
     useDynamicColor: Boolean,
     onRequestMidiFile: (() -> Unit)?,
     onRequestThemeFile: (() -> Unit)?,
@@ -729,6 +817,7 @@ internal fun SidebarContentPanel(
     onToggleInternalSound: (Boolean) -> Unit,
     onStartMappingMode: () -> Unit,
     onSelectTheme: (String) -> Unit,
+    onSelectColorMode: (ThemeMode) -> Unit,
     onToggleDynamicColor: (Boolean) -> Unit
 ) {
     when (activeSidebar) {
@@ -754,10 +843,12 @@ internal fun SidebarContentPanel(
         SidebarMode.TEMAS -> ThemeManagerPanel(
             themes = installedThemes,
             selectedThemeId = selectedThemeId,
+            colorMode = colorMode,
             useDynamicColor = useDynamicColor,
             canImport = onRequestThemeFile != null,
             canExport = onRequestExportTheme != null,
             onSelect = onSelectTheme,
+            onSelectColorMode = onSelectColorMode,
             onToggleDynamicColor = onToggleDynamicColor,
             onImport = { onRequestThemeFile?.invoke() },
             onExport = { themeDef -> onRequestExportTheme?.invoke(themeDef.id, "") },

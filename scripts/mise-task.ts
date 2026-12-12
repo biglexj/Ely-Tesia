@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { publishRelease } from "../../Scripts/releases/aurora-publisher.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve, join } from "node:path";
@@ -41,7 +42,7 @@ const ACTION_OPTIONS: Record<string, string[]> = {
 };
 
 const help = `Ely-Tesia: mise <dev|build|check|test|release|publish> [opciones]
-  dev      Ejecutar en modo desarrollo (:composeApp:run).
+  dev [desktop|android]  Ejecutar en desarrollo (Desktop :composeApp:run o Android :composeApp:installDebug).
   build    Compilar ejecutable de escritorio (:composeApp:packageExe) sin instalador.
   check    Verificar la compilación de escritorio y Android sin empaquetar artefactos.
   test     Ejecutar las pruebas de todos los destinos (:composeApp:allTests).
@@ -53,6 +54,8 @@ const help = `Ely-Tesia: mise <dev|build|check|test|release|publish> [opciones]
 
 Ejemplos:
   mise dev
+  mise dev android
+  mise dev android --plan
   mise dev --plan
   mise build --plan
   mise check
@@ -189,20 +192,33 @@ export async function main(args = Bun.argv.slice(2)): Promise<number> {
         return 1;
     }
 
-    if (action === "publish") {
-        return handlePublish(rest);
+
+    if (action === "dev") {
+        let target: "desktop" | "android" = "desktop";
+        const optionArgs: string[] = [];
+        for (const arg of rest) {
+            if (arg.startsWith("-")) {
+                optionArgs.push(arg);
+            } else if ((arg === "desktop" || arg === "android") && target === "desktop" && optionArgs.length === 0) {
+                target = arg;
+            } else if (arg === "desktop" || arg === "android") {
+                target = arg;
+            } else {
+                throw new Error(`Argumento no reconocido para 'dev': ${arg}. Destinos válidos: desktop, android.`);
+            }
+        }
+        const devOptions = parseOptions("dev", optionArgs);
+        const devIsPlan = devOptions.has("--plan");
+        const gradleTask = target === "android" ? ":composeApp:installDebug" : ":composeApp:run";
+        const cmd = ["cmd", "/c", "gradlew.bat", gradleTask];
+        console.log(`dev ${appName} (${target})\nDirectorio: ${root}\nComando: ${cmd.join(" ")}`);
+        if (devIsPlan) return 0;
+        const child = Bun.spawn(cmd, { cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+        return (await child.exited) ?? 0;
     }
 
     const options = parseOptions(action, rest);
     const isPlan = options.has("--plan");
-
-    if (action === "dev") {
-        const cmd = ["cmd", "/c", "gradlew.bat", ":composeApp:run"];
-        console.log(`dev ${appName}\nDirectorio: ${root}\nComando: ${cmd.join(" ")}`);
-        if (isPlan) return 0;
-        const child = Bun.spawn(cmd, { cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
-        return (await child.exited) ?? 0;
-    }
 
     if (action === "build") {
         const cmd = ["cmd", "/c", "gradlew.bat", ":composeApp:packageExe"];
@@ -237,15 +253,31 @@ export async function main(args = Bun.argv.slice(2)): Promise<number> {
     }
 
     if (action === "release") {
-        const psArgs = [
-            "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-            "-File", "./scripts/build-release.ps1", "-LocalOnly", "-BuildInno",
-        ];
+        const psArgs = ["powershell","-NoProfile","-ExecutionPolicy","Bypass","-File","./scripts/build-release.ps1","-LocalOnly","-BuildInno"];
         console.log(`release ${appName}\nDirectorio: ${root}\nComando: ${psArgs.join(" ")}`);
         if (isPlan) return 0;
 
         const child = Bun.spawn(psArgs, { cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
         return (await child.exited) ?? 0;
+    }
+
+    if (action === "publish") {
+        return publishRelease({
+            slug: "ely-tesia",
+            appName: "Ely-Tesia",
+            repository: "biglexj/Ely-Tesia",
+            version: appVersion,
+            versionCode: 110,
+            projectRoot: root,
+            primaryAssetPattern: new RegExp(`^ElyTesia-Setup-${appVersion}\\.exe$`, "i"),
+            additionalAssetPatterns: [/\.apk$/i, /^SHA256SUMS\.txt$/i],
+            build: async (isPlan) => {
+                const psArgs = ["powershell","-NoProfile","-ExecutionPolicy","Bypass","-File","./scripts/build-release.ps1","-LocalOnly","-BuildInno"];
+                if (isPlan) return 0;
+                const child = Bun.spawn(psArgs, { cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+                return (await child.exited) ?? 0;
+            }
+        }, rest);
     }
 
     throw new Error(`Acción desconocida: ${action}. Usa mise dev, mise build, mise check, mise test, mise release o mise publish.`);

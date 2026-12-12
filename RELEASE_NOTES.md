@@ -1,11 +1,34 @@
 # 🚀 Ely-Tesia - Historial de Versiones
-📌 **Versión actual: `1.0.9` · Versión mínima requerida: `1.0.0`**
+📌 **Versión actual: `1.1.0` · Versión mínima requerida: `1.0.0`**
 
 > [!IMPORTANT]
 > **Estándar SemVer Flexible (Core-Docs v1.7.0):**
 > - Se utiliza SemVer estándar (`MAJOR.MINOR.PATCH`) sin límites artificiales por dígito (segmentos mayores a 9 como `1.0.12` son 100% válidos).
 > - Se incrementa `PATCH`, `MINOR` o `MAJOR` según el alcance real del cambio y compatibilidad, sin saltos forzados de versión basados únicamente en alcanzar un dígito 9.
 > - **Nombres de Dulces para Versiones Mayores:** Cada versión mayor (ej. `1.0.0`, `2.0.0`) debe nombrarse con un nombre de dulce o postre al estilo de las versiones clásicas de Android en orden alfabético (ej. `v1.0.0 (Apple Pie Update)`, `v2.0.0 (Banana Bread Update)`). Este nombre debe quedar reflejado de manera coordinada en el título de `README.md`, en `RELEASE_NOTES.md` al documentar la release, y en los archivos de configuración del proyecto.
+
+### 🚀 v1.1.0 — "Motor DSP Estéreo con Reverberación, Fluidez GPU y UX Móvil Compacta" (minor) (11/12/2026)
+
+Esta actualización introduce un nuevo motor de síntesis polifónica estéreo compartido entre Windows y Android, restaura la aceleración por hardware en escritorio y pule la ergonomía tanto en PC como en teléfono.
+
+- **Nuevo motor de síntesis DSP estéreo (`PolyphonicSynthEngine` + `StereoReverb`)**:
+  - Los 10 instrumentos virtuales ahora comparten un motor DSP estéreo con **colas exponenciales naturales al soltar la tecla**, superposición de voces sin chasquidos, paneo estéreo por registro (graves a la izquierda, agudos a la derecha) y una reverberación estéreo ligera con amortiguación cálida de agudos.
+  - Timbres rediseñados: micro-detune acústico y golpe de martillo en *Piano Acústico*, ataque metálico *tine* y trémolo en *Piano Eléctrico*, vibrato progresivo en *Saxofón* y *Flauta*, *drawbars* con sub-octava y Leslie en *Órgano*, 3 osciladores en *Pad* y filtro envolvente en *Bajo Sintetizado*.
+- **Audio virtual reparado y en estéreo en Android**: inicialización robusta de `AudioTrack` sobre `USAGE_MEDIA` con frecuencia nativa y fallback automático, control de volumen multimedia con botones físicos (`STREAM_MUSIC`) y sincronización del interruptor de sonido interno.
+- **Aceleración por hardware restaurada en Windows**: eliminada la propiedad `skiko.renderApi=SOFTWARE_COMPAT` que forzaba renderizado por CPU y causaba lentitud al pasar el cursor sobre botones, y migrada la carga del icono de ventana a `BitmapPainter` + `window.iconImage`.
+- **Interacción y ergonomía mejoradas**:
+  - Hacer clic fuera de los diálogos *Acerca de* y *Actualización* ahora los cierra correctamente; hacer clic en el área vacía del piano roll cierra el menú lateral si está abierto o alterna reproducir/pausar.
+  - Volver a pulsar el mismo botón activo en la barra lateral cierra solo el submenú manteniendo la barra lateral y el botón «Cerrar Menú».
+  - Diálogo *Acerca de* más compacto en teléfono (Donaciones y Coffee en 2 columnas, botón «Reportar» acortado y búsqueda de actualizaciones con icono compacto).
+  - Selector de *Modo de color* en Temas rediseñado con iconos vectoriales (Monitor / Sol / Luna) sin cortes de texto en pantallas estrechas.
+- **Desarrollo móvil con Mise**: añadido soporte para `mise dev android` (`:composeApp:installDebug`).
+
+**Archivos y Paquetes:**
+- `ElyTesia-Setup-1.1.0.exe`
+- `ElyTesia-Android-1.1.0.apk`
+- `SHA256SUMS.txt`
+
+---
 
 ### 🚀 v1.0.9 — "Deslizador Continuo en Canvas, Desenfoque de Movimiento & Renderizado a 144 FPS" (patch) (26/10/2026)
 

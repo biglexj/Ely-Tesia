@@ -4,7 +4,7 @@
 
 [tasks.dev]
 raw_args = true
-description = "Ejecutar Ely-Tesia en desarrollo (Compose Multiplatform / Desktop)"
+description = "Ejecutar Ely-Tesia en desarrollo (Desktop por defecto o 'mise dev android')"
 file = "scripts/mise-task.ts"
 
 [tasks.build]

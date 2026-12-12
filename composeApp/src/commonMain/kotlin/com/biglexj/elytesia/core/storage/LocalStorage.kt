@@ -4,6 +4,7 @@ import com.biglexj.elytesia.model.NoteEvent
 import com.biglexj.elytesia.model.ControlEvent
 import com.biglexj.elytesia.model.Song
 import com.biglexj.elytesia.model.Difficulty
+import com.biglexj.elytesia.theme.ThemeMode
 
 interface LocalStorage {
     fun read(): String?
@@ -24,6 +25,7 @@ data class SavedAppState(
     val selectedSongName: String? = null,
     val selectedInstrument: String = "PIANO_ACUSTICO",
     val selectedThemeId: String = "com.biglexj.aurora",
+    val colorMode: ThemeMode = ThemeMode.AUTO,
     val useDynamicColor: Boolean = false,
     val importedThemes: List<String> = emptyList(),
     val songs: List<Song> = emptyList()
@@ -39,6 +41,7 @@ object AppStateCodec {
         appendLine("selected=${escape(state.selectedSongName.orEmpty())}")
         appendLine("instrument=${state.selectedInstrument}")
         appendLine("theme=${escape(state.selectedThemeId)}")
+        appendLine("colorMode=${state.colorMode.name}")
         appendLine("dynamicColor=${state.useDynamicColor}")
         state.importedThemes.forEach { appendLine("themeJson=${escape(it)}") }
         state.songs.forEach { song ->
@@ -88,7 +91,13 @@ object AppStateCodec {
                 selectedInstrument = lines.firstOrNull { it.startsWith("instrument=") }
                     ?.removePrefix("instrument=") ?: "PIANO_ACUSTICO",
                 selectedThemeId = lines.firstOrNull { it.startsWith("theme=") }
-                    ?.removePrefix("theme=")?.let(::unescape) ?: "com.biglexj.aurora",
+                    ?.removePrefix("theme=")?.let(::unescape)
+                    ?.let { id -> if (id == "com.biglexj.high-contrast") "com.biglexj.aurora" else id }
+                    ?: "com.biglexj.aurora",
+                colorMode = lines.firstOrNull { it.startsWith("colorMode=") }
+                    ?.removePrefix("colorMode=")
+                    ?.let { raw -> ThemeMode.entries.firstOrNull { it.name == raw } }
+                    ?: ThemeMode.AUTO,
                 useDynamicColor = lines.firstOrNull { it.startsWith("dynamicColor=") }
                     ?.removePrefix("dynamicColor=")?.toBooleanStrictOrNull() ?: false,
                 importedThemes = lines.filter { it.startsWith("themeJson=") }

@@ -1,28 +1,26 @@
-# 🚀 Ely-Tesia v1.0.9 — Deslizador Continuo en Canvas, Desenfoque de Movimiento y Renderizado a 144 FPS
+# Ely-Tesia v1.1.0
 
-Llega **Ely-Tesia v1.0.9**, una actualización enfocada en la fluidez perceptual absoluta y la optimización del motor de reproducción. Esta versión estrena el nuevo **deslizador de línea de tiempo continuo en Canvas** con avance sub-píxel a 60/144 Hz sin saltos escalonados, el **efecto de estela y desenfoque de movimiento vertical (Motion Trail)** en la cascada de notas del piano roll, la eliminación de pausas del recolector de basura (GC) y la estandarización oficial del pipeline de distribución unificado.
+Llega **Ely-Tesia v1.1.0**, con un nuevo motor de síntesis estéreo con reverberación de sala para los 10 instrumentos virtuales, audio estéreo reparado en Android, aceleración por GPU restaurada en Windows y mejoras de ergonomía en escritorio y móvil.
 
 ---
 
 ### ✨ Novedades destacadas
 
-- 🎛️ **Nuevo Deslizador Continuo en Canvas (ElyTimelineSlider)**: El cursor de la línea de tiempo ahora se dibuja directamente en Canvas con fluidez sub-píxel a 60/144 Hz, eliminando por completo los saltitos discretos, con soporte de arrastre inmediato y visualización de la región de bucle A-B.
-- 🎹 **Estela y Desenfoque de Movimiento (Motion Trail & Head Glow)**: Las notas en el Piano Roll cuentan con un gradiente vertical de velocidad suave y cabeza de impacto luminosa, erradicando el parpadeo estroboscópico retiniano en piezas rápidas como *La Bamba*.
-- ⚡ **Rendimiento Máximo y Cero Congelamientos**: Desacople total de la fase de dibujo (`DrawScope`) respecto a la composición global de Compose, optimización de indexación temporal de notas (O(log N)) y física de partículas directa sin pausas del Garbage Collector.
-- 📦 **Distribución Oficial Estandarizada**: Distribución centrada exclusivamente en el instalador ejecutable unificado `.exe` para Windows y el paquete `.apk` firmado para Android conforme a las directrices del ecosistema.
-- 🛠️ **Instalador de Windows modernizado (Inno Setup)**: Pantalla única de entrada, progreso y éxito nativos, tema claro/oscuro automático según Windows, instalación por usuario sin elevación y actualización en el mismo directorio sin instalación paralela.
+- 🎹 **Nuevo Motor DSP Estéreo y Reverberación**: Los 10 instrumentos virtuales ahora comparten un sintetizador polifónico estéreo con colas naturales exponenciales al soltar cada tecla, paneo por registro (graves a la izquierda, agudos a la derecha) y reverberación cálida de sala.
+- 📱 **Audio Virtual Reparado en Android**: Inicialización robusta de `AudioTrack` en estéreo (`USAGE_MEDIA`) con fallback automático, control directo de volumen multimedia y los 10 instrumentos activos en teléfono.
+- ⚡ **Fluidez Total por Hardware en Windows**: Se eliminó el modo forzado por software (`SOFTWARE_COMPAT`) para recuperar el renderizado por GPU (Direct3D), eliminando el lag al pasar sobre botones y menús.
+- 🧭 **Navegación y Diálogos más Cómodos**:
+  - Volver a pulsar el botón activo en la barra lateral cierra solo el submenú (manteniendo el botón «Cerrar Menú»).
+  - Clic en el fondo cierra *Acerca de* y *Actualización*; clic en el piano roll cierra el menú o alterna reproducir/pausar.
+  - Modal *Acerca de* más compacto en móvil (Donaciones y Coffee en 2 columnas, botón *Reportar* y búsqueda por icono) y selector de *Modo de color* con iconos vectoriales sin cortes de texto.
 
 ### 📥 Descargas
 
 | Plataforma | Archivo |
 | --- | --- |
-| Windows | `ElyTesia-Setup-1.0.9.exe` |
-| Android | `ElyTesia-Android-1.0.9.apk` |
+| Windows | `ElyTesia-Setup-1.1.0.exe` |
+| Android | `ElyTesia-Android-1.1.0.apk` |
 | Verificación | `SHA256SUMS.txt` |
-
-Desde esta versión, la distribución de Windows es **exclusivamente** el instalador
-ejecutable `.exe`: los formatos MSI y MSIX quedan descartados. Los hashes
-SHA-256 de ambos artefactos se publican en `SHA256SUMS.txt`.
 
 ---
 

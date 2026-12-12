@@ -1,6 +1,8 @@
 package com.biglexj.elytesia.update
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,7 +54,14 @@ fun UpdateModalDialog(
         )
     ) {
         BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    if (!isDownloading) onDismissRequest()
+                },
             contentAlignment = Alignment.Center
         ) {
             val isLandscapeMobile = maxHeight < 500.dp
@@ -72,10 +81,15 @@ fun UpdateModalDialog(
                 color = colors.surface,
                 tonalElevation = 8.dp,
                 modifier = Modifier
-                    .fillMaxWidth(widthFraction)
                     .widthIn(max = maxCustomWidth)
+                    .fillMaxWidth(widthFraction)
                     .heightIn(min = minCustomHeight, max = maxCustomHeight)
                     .padding(6.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
             ) {
                 Column(
                     modifier = Modifier

@@ -1,5 +1,6 @@
 package com.biglexj.elytesia
 
+import android.media.AudioManager
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -8,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,9 +22,13 @@ import com.biglexj.elytesia.storage.AndroidLocalStorage
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
         setContent {
             val localStorage = remember { AndroidLocalStorage(this@MainActivity) }
             val midiDeviceManager = remember { AndroidMidiDeviceManager(this@MainActivity) }
+            DisposableEffect(midiDeviceManager) {
+                onDispose { midiDeviceManager.release() }
+            }
             var importedSong by remember { mutableStateOf<Song?>(null) }
             var pendingExport by remember { mutableStateOf<Song?>(null) }
             var importedThemeJson by remember { mutableStateOf<String?>(null) }

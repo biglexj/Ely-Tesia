@@ -10,124 +10,143 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.util.Log
 import kotlin.concurrent.thread
-import kotlin.math.PI
-import kotlin.math.sin
-import kotlin.math.sqrt
-import kotlin.math.tanh
+
+private const val SYNTH_TAG = "ElyTesiaAudio"
 
 private class AndroidSoftwareSynth {
-    private val sampleRate = 48_000
-    private val notes = mutableMapOf<Int, Voice>()
-    private val sustained = mutableSetOf<Int>()
-    private var sustain = false
+    private val preferredRate: Int = runCatching {
+        val native = AudioTrack.getNativeOutputSampleRate(AudioManager.STREAM_MUSIC)
+        if (native in 22_050..96_000) native else 44_100
+    }.getOrDefault(44_100)
+
     @Volatile private var running = true
+    private var activeSampleRate = preferredRate
+    private val audioTrack: AudioTrack? = createAudioTrack()
+    private val engine = PolyphonicSynthEngine(activeSampleRate)
 
-    private data class Voice(
-        val pitch: Int,
-        val frequency: Double,
-        val velocity: Int,
-        var phase: Double = 0.0,
-        var age: Long = 0,
-        var released: Boolean = false,
-        var releaseAge: Long = 0,
-        var releaseLevel: Double = 0.0,
-        var amplitude: Double = 0.0
-    )
-
-    private val audioTrack: AudioTrack? = runCatching {
-        val minimum = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    private fun buildTrack(rate: Int, lowLatency: Boolean): AudioTrack? = runCatching {
+        val minBuf = AudioTrack.getMinBufferSize(
+            rate,
+            AudioFormat.CHANNEL_OUT_STEREO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBuf <= 0) return@runCatching null
+        val bufferSize = maxOf(minBuf, 4096)
         val builder = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setAudioFormat(AudioFormat.Builder().setSampleRate(sampleRate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setBufferSizeInBytes(maxOf(minimum, 2048))
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setSampleRate(rate)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                    .build()
+            )
+            .setBufferSizeInBytes(bufferSize)
             .setTransferMode(AudioTrack.MODE_STREAM)
-        if (android.os.Build.VERSION.SDK_INT >= 26) builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-        builder.build().also { it.play() }
+        if (Build.VERSION.SDK_INT >= 26) {
+            builder.setPerformanceMode(
+                if (lowLatency) AudioTrack.PERFORMANCE_MODE_LOW_LATENCY
+                else AudioTrack.PERFORMANCE_MODE_NONE
+            )
+        }
+        val track = builder.build()
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            track.release()
+            return@runCatching null
+        }
+        track.play()
+        activeSampleRate = rate
+        track
+    }.onFailure { e ->
+        Log.w(SYNTH_TAG, "AudioTrack stereo init failed (rate=$rate, lowLatency=$lowLatency): ${e.message}")
     }.getOrNull()
+
+    private fun createAudioTrack(): AudioTrack? {
+        return buildTrack(preferredRate, lowLatency = true)
+            ?: buildTrack(preferredRate, lowLatency = false)
+            ?: buildTrack(44_100, lowLatency = false)
+            ?: buildTrack(48_000, lowLatency = false)
+    }
 
     init {
         audioTrack?.let { track ->
             thread(isDaemon = true, name = "ElyTesiaAndroidSynth") {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-                val buffer = ShortArray(256)
+                val frameCount = 256
+                val buffer = ShortArray(frameCount * 2)
                 while (running) {
-                    render(buffer)
-                    track.write(buffer, 0, buffer.size, AudioTrack.WRITE_BLOCKING)
+                    synchronized(engine) {
+                        engine.renderStereo(buffer, frameCount)
+                    }
+                    val written = runCatching {
+                        track.write(buffer, 0, buffer.size, AudioTrack.WRITE_BLOCKING)
+                    }.getOrDefault(-1)
+                    if (written < 0) {
+                        runCatching { Thread.sleep(16) }
+                    }
+                }
+                runCatching {
+                    track.pause()
+                    track.flush()
+                    track.release()
                 }
             }
-        }
+        } ?: Log.e(SYNTH_TAG, "No se pudo inicializar AudioTrack en ningún modo.")
     }
 
-    fun noteOn(pitch: Int, velocity: Int) = synchronized(notes) {
-        sustained.remove(pitch)
-        notes[pitch] = Voice(pitch, 440.0 * 2.0.pow((pitch - 69.0) / 12.0), velocity)
+    fun noteOn(pitch: Int, velocity: Int, instrument: InstrumentType) = synchronized(engine) {
+        engine.noteOn(pitch, velocity, instrument)
     }
 
-    fun noteOff(pitch: Int) = synchronized(notes) {
-        if (sustain) sustained += pitch else release(pitch)
+    fun noteOff(pitch: Int) = synchronized(engine) {
+        engine.noteOff(pitch)
     }
 
-    fun setSustain(enabled: Boolean) = synchronized(notes) {
-        sustain = enabled
-        if (!enabled) { sustained.toList().forEach(::release); sustained.clear() }
+    fun setSustain(enabled: Boolean) = synchronized(engine) {
+        engine.setSustain(enabled)
     }
 
-    fun click() = synchronized(notes) { notes[-1] = Voice(-1, 1000.0, 90) }
-    fun allOff() = synchronized(notes) { notes.clear(); sustained.clear(); sustain = false }
-
-    private fun release(pitch: Int) {
-        notes[pitch]?.takeIf { !it.released }?.let { it.released = true; it.releaseAge = 0; it.releaseLevel = it.amplitude }
+    fun click() = synchronized(engine) {
+        engine.playClick()
     }
 
-    private fun render(buffer: ShortArray) = synchronized(notes) {
-        val gain = 1.0 / sqrt(notes.size.coerceAtLeast(1).toDouble())
-        for (index in buffer.indices) {
-            var mixed = 0.0
-            notes.values.forEach { voice ->
-                voice.phase += 2.0 * PI * voice.frequency / sampleRate
-                if (voice.phase > 2.0 * PI) voice.phase -= 2.0 * PI
-                var tone = sin(voice.phase)
-                if (voice.frequency * 2 < sampleRate / 2) tone += sin(voice.phase * 2) * 0.22
-                if (voice.frequency * 3 < sampleRate / 2) tone += sin(voice.phase * 3) * 0.08
-                mixed += tone * voice.amplitude
-                voice.age++
-                val seconds = voice.age.toDouble() / sampleRate
-                voice.amplitude = if (voice.pitch == -1) {
-                    (1.0 - seconds / 0.05).coerceAtLeast(0.0) * 0.10
-                } else if (voice.released) {
-                    voice.releaseAge++
-                    voice.releaseLevel * (1.0 - voice.releaseAge.toDouble() / (sampleRate * 0.10)).coerceAtLeast(0.0)
-                } else {
-                    (seconds / 0.012).coerceIn(0.0, 1.0) * (1.0 - seconds / 3.0).coerceAtLeast(0.0) * (voice.velocity / 127.0) * 0.18
-                }
-            }
-            buffer[index] = (tanh(mixed * gain * 1.2) * Short.MAX_VALUE * 0.9).toInt().toShort()
-        }
-        notes.entries.removeAll { it.value.amplitude < 0.0005 && (it.value.released || it.value.age > sampleRate / 20) }
+    fun allOff() = synchronized(engine) {
+        engine.allNotesOff()
     }
 
-    private fun Double.pow(value: Double) = Math.pow(this, value)
+    fun releaseResources() {
+        running = false
+        allOff()
+    }
 }
 
 class AndroidMidiDeviceManager(context: Context) : MidiDeviceManager {
-    private val midiManager = context.getSystemService(MidiManager::class.java)
+    private val midiManager: MidiManager? = runCatching { context.getSystemService(MidiManager::class.java) }.getOrNull()
     private var openedDevice: MidiDevice? = null
     private var openedPort: MidiOutputPort? = null
     private val synth = AndroidSoftwareSynth()
     @Volatile private var internalSound = true
-    private var currentInstrument = InstrumentType.PIANO_ACUSTICO
+    @Volatile private var currentInstrument = InstrumentType.PIANO_ACUSTICO
 
     private data class DevicePort(val label: String, val info: MidiDeviceInfo, val portNumber: Int)
 
     private fun devicePorts(): List<DevicePort> {
-        val devices = if (android.os.Build.VERSION.SDK_INT >= 33) {
-            midiManager.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM)
+        val manager = midiManager ?: return emptyList()
+        val devices = if (Build.VERSION.SDK_INT >= 33) {
+            manager.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM)
         } else {
-            @Suppress("DEPRECATION") midiManager.devices.toSet()
+            @Suppress("DEPRECATION") manager.devices.toSet()
         }
         return devices.flatMap { info ->
             val baseName = info.properties.getString(MidiDeviceInfo.PROPERTY_NAME)
@@ -149,8 +168,9 @@ class AndroidMidiDeviceManager(context: Context) : MidiDeviceManager {
         onControlChange: (controller: Int, value: Int, channel: Int) -> Unit
     ) {
         closeDevice()
+        val manager = midiManager ?: return
         val target = devicePorts().firstOrNull { it.label == deviceName } ?: return
-        midiManager.openDevice(target.info, { device ->
+        manager.openDevice(target.info, { device ->
             if (device == null) return@openDevice
             openedDevice = device
             val port = device.openOutputPort(target.portNumber) ?: return@openDevice
@@ -174,9 +194,14 @@ class AndroidMidiDeviceManager(context: Context) : MidiDeviceManager {
         openedDevice = null
     }
 
+    fun release() {
+        closeDevice()
+        synth.releaseResources()
+    }
+
     override fun playNoteDirect(pitch: Int, velocity: Int) {
         if (!internalSound) return
-        if (velocity > 0) synth.noteOn(pitch, velocity) else synth.noteOff(pitch)
+        if (velocity > 0) synth.noteOn(pitch, velocity, currentInstrument) else synth.noteOff(pitch)
     }
     override fun playControlChange(controller: Int, value: Int) { if (controller == 64) synth.setSustain(value >= 64) }
     override fun playMetronomeClick() { if (internalSound) synth.click() }

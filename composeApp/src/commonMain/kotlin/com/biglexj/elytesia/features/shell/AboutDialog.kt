@@ -1,6 +1,14 @@
 package com.biglexj.elytesia.features.shell
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.Image
+import org.jetbrains.compose.resources.painterResource
+import ely_tesia.composeapp.generated.resources.Res
+import ely_tesia.composeapp.generated.resources.ely_tesia_icon
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -8,24 +16,21 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.biglexj.elytesia.shared.components.ElyBadge
-import com.biglexj.elytesia.shared.components.ElyButton
 import com.biglexj.elytesia.update.UpdateChecker
 import com.biglexj.elytesia.update.UpdateResult
 import kotlinx.coroutines.launch
 
 /**
  * Diálogo de Información "Acerca de la Aplicación" y Apoyo al Autor (Material 3 Expressive).
- * Configurado al 80% de ancho de pantalla conforme a los estándares canónicos del ecosistema biglexj.
+ * Ancho alineado con el estándar del ecosistema biglexj (660 dp máx. en escritorio, acotado a viewport - 48 dp).
  */
 @Composable
 fun AboutDialog(
@@ -48,169 +53,177 @@ fun AboutDialog(
         )
     ) {
         BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background.copy(alpha = 0.70f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismissRequest
+                ),
             contentAlignment = Alignment.Center
         ) {
             val isLandscapeMobile = maxHeight < 500.dp
             val isDesktop = maxWidth >= 700.dp && !isLandscapeMobile
-            val widthFraction = when {
-                isDesktop -> 0.32f
-                isLandscapeMobile -> 0.60f
-                else -> 0.80f
+            val isCompact = !isDesktop
+            val maxCustomWidth = (maxWidth - 48.dp).coerceAtLeast(1.dp).coerceAtMost(660.dp)
+            val targetWidth = when {
+                isDesktop -> maxCustomWidth
+                isLandscapeMobile -> (maxWidth * 0.60f).coerceAtMost(maxCustomWidth)
+                else -> (maxWidth * 0.80f).coerceAtMost(480.dp).coerceAtMost(maxCustomWidth)
             }
-            val maxCustomWidth = if (isDesktop) 380.dp else 400.dp
 
-            val maxCustomHeight = if (!isDesktop && !isLandscapeMobile) maxHeight * 0.70f else maxHeight - 24.dp
-            val minCustomHeight = if (isDesktop) 500.dp.coerceAtMost(maxCustomHeight) else androidx.compose.ui.unit.Dp.Unspecified
+            val maxCustomHeight = if (!isDesktop && !isLandscapeMobile) {
+                (maxHeight * 0.70f).coerceAtMost((maxHeight - 40.dp).coerceAtLeast(120.dp))
+            } else {
+                (maxHeight - 40.dp).coerceAtLeast(120.dp)
+            }
 
+            @OptIn(ExperimentalLayoutApi::class)
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = colors.surface,
+                border = BorderStroke(1.dp, colors.outlineVariant),
                 tonalElevation = 6.dp,
                 modifier = Modifier
-                    .fillMaxWidth(widthFraction)
-                    .widthIn(max = maxCustomWidth)
-                    .heightIn(min = minCustomHeight, max = maxCustomHeight)
-                    .padding(6.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .verticalScroll(rememberScrollState())
-                        .padding(if (isLandscapeMobile) 14.dp else 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (isLandscapeMobile) 10.dp else 14.dp)
-                ) {
-                // Header Badge
-                ElyBadge(
-                    text = "ACERCA DE LA APLICACIÓN",
-                    containerColor = colors.primaryContainer,
-                    contentColor = colors.onPrimaryContainer
-                )
-
-                Text(
-                    text = "Ely-Tesia",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Black,
-                    color = colors.primary
-                )
-
-                Text(
-                    text = "Piano & MIDI Suite Multiplataforma\nVersión ${UpdateChecker.currentVersion} · Licencia MIT (2026)",
-                    fontSize = 11.sp,
-                    color = colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-
-                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
-
-                // Mensaje de Apoyo
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.surfaceVariant.copy(alpha = 0.5f))
-                        .padding(12.dp)
-                ) {
-                    Text(
-                        text = "¡Gracias por usar Ely-Tesia! ❤️\n\nEste software es desarrollado de forma independiente por biglexj. Si te resulta útil para practicar piano o visualizar MIDI, puedes apoyar el desarrollo continuo mediante transferencias locales (Yape / Plin / Perú) o plataformas internacionales:",
-                        fontSize = 11.sp,
-                        color = colors.onSurface,
-                        lineHeight = 16.sp
+                    .width(targetWidth)
+                    .heightIn(max = maxCustomHeight)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
                     )
-                }
-
-                // Sección de Actualizaciones
-                UpdateCheckerSection(
-                    updateState = updateState,
-                    onCheckUpdates = {
-                        updateState = UpdateCheckState.Checking
-                        scope.launch {
-                            val result = UpdateChecker.checkForUpdates()
-                            updateState = UpdateCheckState.Done(result)
-                            if (result.error == null) {
-                                if (result.isUpdateAvailable) {
-                                    // Hay actualización: cerrar el diálogo y mostrar el modal de descarga
-                                    if (onShowUpdateModal != null) {
-                                        onDismissRequest()
-                                        onShowUpdateModal(result)
-                                    }
-                                }
-                                // Sin actualización: NO cerrar. El mensaje ✅ se muestra dentro del diálogo.
-                            } else {
-                                // No mostrar toast externo, el error ya se muestra dentro de UpdateCheckerSection
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(Modifier.fillMaxWidth().height(3.dp).background(colors.primary))
+                    val cardPadding = if (isCompact) 10.dp else 14.dp
+                    Column(
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(if (isCompact) 14.dp else 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.primary.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AboutAccessIcon("info", tint = colors.primary, sizeDp = 18)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Acerca de Ely-Tesia", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Información del producto, licencia y canales oficiales",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onDismissRequest,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                border = BorderStroke(1.dp, colors.outlineVariant)
+                            ) {
+                                Text("×", fontWeight = FontWeight.Bold)
                             }
                         }
-                    },
-                    onOpenRelease = { url ->
-                        runCatching { uriHandler.openUri(url) }
-                    }
-                )
 
-                // Feedback & Support Buttons
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ElyButton(
-                        text = "💬 Enviar Feedback / Reportar Error",
-                        onClick = { runCatching { uriHandler.openUri("https://github.com/biglexj/Ely-Tesia/issues") } },
-                        containerColor = colors.tertiaryContainer,
-                        contentColor = colors.onTertiaryContainer,
-                        fontSize = 11.sp,
-                        height = 38.dp,
-                        cornerRadius = 19.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colors.surfaceVariant.copy(alpha = 0.35f))
+                                .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                                .padding(cardPadding),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 14.dp)
+                        ) {
+                            Image(
+                                painterResource(Res.drawable.ely_tesia_icon),
+                                contentDescription = "Logo de Ely-Tesia",
+                                modifier = Modifier.size(if (isCompact) 48.dp else 56.dp).clip(RoundedCornerShape(12.dp))
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Ely-Tesia", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Suite de piano virtual y práctica MIDI multiplataforma.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    ElyChip("v${UpdateChecker.currentVersion}", colors.primary)
+                                    ElyChip("Multiplataforma", Color(0xFF38BDF8))
+                                    ElyChip("Licencia MIT", Color(0xFF10B981))
+                                    ElyChip("biglexj © 2026", colors.onSurfaceVariant)
+                                }
+                            }
+                        }
 
-                    ElyButton(
-                        text = "💳 Donación Directa (Yape / Plin / Web)",
-                        onClick = { runCatching { uriHandler.openUri("https://www.biglexj.com/donaciones") } },
-                        containerColor = colors.primary,
-                        contentColor = colors.onPrimary,
-                        fontSize = 11.sp,
-                        height = 38.dp,
-                        cornerRadius = 19.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ElyButton(
-                            text = "☕ Buy Coffee",
-                            onClick = { runCatching { uriHandler.openUri("https://buymeacoffee.com/biglexj") } },
-                            containerColor = colors.secondaryContainer,
-                            contentColor = colors.onSecondaryContainer,
-                            fontSize = 10.sp,
-                            height = 34.dp,
-                            cornerRadius = 17.dp,
-                            modifier = Modifier.weight(1f)
+                        UpdateCheckerSection(
+                            updateState = updateState,
+                            isCompact = isCompact,
+                            onCheckUpdates = {
+                                updateState = UpdateCheckState.Checking
+                                scope.launch {
+                                    val result = UpdateChecker.checkForUpdates()
+                                    updateState = UpdateCheckState.Done(result)
+                                    if (result.error == null) {
+                                        if (result.isUpdateAvailable) {
+                                            if (onShowUpdateModal != null) {
+                                                onDismissRequest()
+                                                onShowUpdateModal(result)
+                                            }
+                                        } else if (!result.isDevAhead) {
+                                            onShowToast?.invoke("No se han encontrado actualizaciones")
+                                        }
+                                    }
+                                }
+                            },
+                            onOpenRelease = { url -> runCatching { uriHandler.openUri(url) } }
                         )
 
-                        ElyButton(
-                            text = "🐙 GitHub Autor",
-                            onClick = { runCatching { uriHandler.openUri("https://github.com/biglexj") } },
-                            containerColor = colors.surfaceVariant,
-                            contentColor = colors.onSurfaceVariant,
-                            fontSize = 10.sp,
-                            height = 34.dp,
-                            cornerRadius = 17.dp,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = colors.surfaceVariant.copy(alpha = 0.35f),
+                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.7f))
+                        ) {
+                            Box(Modifier.padding(cardPadding)) {
+                                EcosystemAboutSupport(
+                                    "Ely-Tesia",
+                                    "ely-tesia",
+                                    "Ely-Tesia",
+                                    "MIT",
+                                    "Piano y MIDI con Kotlin + Compose Multiplatform."
+                                ) { url -> runCatching { uriHandler.openUri(url) } }
+                            }
+                        }
                     }
-                }
-
-                TextButton(
-                    onClick = onDismissRequest,
-                    modifier = Modifier.align(Alignment.End)
-                ) {
-                    Text("Cerrar", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
     }
 }
+
+@Composable
+private fun ElyChip(text: String, color: Color) {
+    Surface(color = color.copy(alpha = 0.15f), shape = RoundedCornerShape(6.dp)) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = color,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
 }
 
 sealed class UpdateCheckState {
@@ -222,106 +235,84 @@ sealed class UpdateCheckState {
 @Composable
 private fun UpdateCheckerSection(
     updateState: UpdateCheckState,
+    isCompact: Boolean = false,
     onCheckUpdates: () -> Unit,
     onOpenRelease: (String) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val checking = updateState is UpdateCheckState.Checking
+    val done = (updateState as? UpdateCheckState.Done)?.result
+    val hasError = done?.error != null
+    val available = done?.error == null && done?.isUpdateAvailable == true
 
-    Column(
+    val statusText = when {
+        checking -> "Buscando actualizaciones…"
+        hasError -> "No se pudo comprobar: ${done?.error.orEmpty()}"
+        available -> "v${done?.latestVersion.orEmpty()} disponible · fuente oficial"
+        done?.isDevAhead == true -> "Versión de desarrollo · publicada v${done.latestVersion}"
+        done != null -> "No se han encontrado actualizaciones"
+        else -> "Versión instalada · v${UpdateChecker.currentVersion}"
+    }
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(colors.surfaceVariant.copy(alpha = 0.4f))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .background(colors.surfaceVariant.copy(alpha = 0.35f))
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+            .padding(if (isCompact) 10.dp else 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
     ) {
-        Text(
-            text = "🔄 Actualizaciones",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = colors.onSurface
-        )
-
-        when (updateState) {
-            is UpdateCheckState.Idle -> {
-                ElyButton(
-                    text = "Buscar actualizaciones",
-                    onClick = onCheckUpdates,
-                    containerColor = colors.secondaryContainer,
-                    contentColor = colors.onSecondaryContainer,
-                    fontSize = 11.sp,
-                    height = 34.dp,
-                    cornerRadius = 17.dp,
-                    modifier = Modifier.fillMaxWidth()
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AboutAccessIcon("refresh", tint = colors.primary, sizeDp = 15)
+                Text(
+                    text = "Actualizaciones",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
                 )
             }
-            is UpdateCheckState.Checking -> {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (hasError) colors.error else colors.onSurfaceVariant
+            )
+        }
+        if (available && done != null) {
+            Button(
+                onClick = { onOpenRelease(done.releaseUrl) },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text("Actualizar")
+            }
+        } else if (isCompact) {
+            OutlinedButton(
+                onClick = onCheckUpdates,
+                enabled = !checking,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                border = BorderStroke(1.dp, colors.outlineVariant),
+                modifier = Modifier.defaultMinSize(minWidth = 42.dp, minHeight = 36.dp)
+            ) {
+                if (checking) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
                         color = colors.primary
                     )
-                    Text(
-                        text = "Consultando GitHub Releases...",
-                        fontSize = 11.sp,
-                        color = colors.onSurfaceVariant
-                    )
+                } else {
+                    AboutAccessIcon("search", tint = colors.primary, sizeDp = 16)
                 }
             }
-            is UpdateCheckState.Done -> {
-                val result = updateState.result
-                if (result.error != null) {
-                    Text(
-                        text = "⚠️ Sin conexión o error: ${result.error}",
-                        fontSize = 10.sp,
-                        color = colors.error
-                    )
-                    ElyButton(
-                        text = "Reintentar",
-                        onClick = onCheckUpdates,
-                        containerColor = colors.errorContainer,
-                        contentColor = colors.onErrorContainer,
-                        fontSize = 10.sp,
-                        height = 30.dp,
-                        cornerRadius = 15.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else if (result.isUpdateAvailable) {
-                    Text(
-                        text = "🎉 Nueva versión disponible: v${result.latestVersion}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.primary
-                    )
-                    if (result.releaseNotes.isNotBlank()) {
-                        Text(
-                            text = result.releaseNotes,
-                            fontSize = 10.sp,
-                            color = colors.onSurfaceVariant,
-                            lineHeight = 14.sp
-                        )
-                    }
-                    ElyButton(
-                        text = "📥 Descargar v${result.latestVersion}",
-                        onClick = { onOpenRelease(result.releaseUrl) },
-                        containerColor = colors.primary,
-                        contentColor = colors.onPrimary,
-                        fontSize = 11.sp,
-                        height = 34.dp,
-                        cornerRadius = 17.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    Text(
-                        text = "✅ Tienes la versión más reciente (v${UpdateChecker.currentVersion})",
-                        fontSize = 11.sp,
-                        color = colors.onSurface
-                    )
-                }
+        } else {
+            OutlinedButton(
+                onClick = onCheckUpdates,
+                enabled = !checking,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                border = BorderStroke(1.dp, colors.outlineVariant)
+            ) {
+                Text(if (checking) "Buscando…" else if (hasError) "Reintentar" else "Buscar actualizaciones")
             }
         }
     }

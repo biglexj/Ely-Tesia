@@ -19,6 +19,7 @@ data class UpdateResult(
     val releaseUrl: String,
     val releaseNotes: String,
     val isUpdateAvailable: Boolean,
+    val isDevAhead: Boolean = false,
     val error: String? = null
 )
 

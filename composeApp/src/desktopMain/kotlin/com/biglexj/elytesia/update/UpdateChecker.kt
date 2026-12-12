@@ -10,7 +10,7 @@ import java.net.URL
  * Consulta la GitHub API de releases públicas para obtener la última versión disponible.
  */
 actual object UpdateChecker {
-    actual val currentVersion: String = "1.0.9"
+    actual val currentVersion: String = "1.1.0"
 
     private const val GITHUB_RELEASES_API =
         "https://api.github.com/repos/biglexj/Ely-Tesia/releases/latest"
@@ -56,11 +56,13 @@ actual object UpdateChecker {
                 val body2 = extractJsonString(body, "body") ?: ""
 
                 val isNewer = isVersionNewer(tagVersion, currentVersion)
+                val isDevAhead = !isNewer && isDevMode() && isVersionNewer(currentVersion, tagVersion)
                 UpdateResult(
                     latestVersion = tagVersion,
                     releaseUrl = htmlUrl,
                     releaseNotes = sanitizeReleaseNotes(body2),
-                    isUpdateAvailable = isNewer
+                    isUpdateAvailable = isNewer,
+                    isDevAhead = isDevAhead
                 )
             } else {
                 UpdateResult(
@@ -89,6 +91,16 @@ actual object UpdateChecker {
             ?.replace("\\n", "\n")
             ?.replace("\\\"", "\"")
             ?.replace("\\\\", "\\")
+    }
+
+    private fun isDevMode(): Boolean {
+        if (System.getProperty("elytesia.dev") == "true" || System.getProperty("idea.active") != null) {
+            return true
+        }
+        val location = runCatching {
+            UpdateChecker::class.java.protectionDomain?.codeSource?.location?.toString()
+        }.getOrNull().orEmpty()
+        return location.contains("build/classes") || location.contains("build\\classes")
     }
 
     /**

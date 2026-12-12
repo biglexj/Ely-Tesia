@@ -4,9 +4,8 @@ package com.biglexj.elytesia.features.keyboard
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -21,7 +20,7 @@ import kotlin.random.Random
 
 // Estructura para las partículas de brillo que salen al pulsar teclas
 class NoteParticle(
-    val x: Float,
+    val pitch: Int,
     var y: Float,
     val speedY: Float,
     val color: Color,
@@ -30,6 +29,12 @@ class NoteParticle(
     var life: Float, // 1.0f a 0.0f
     val xJitter: Int
 )
+
+private val NOTE_CORNER_RADIUS = CornerRadius(6f, 6f)
+private val HEAD_GLOW_CORNER_RADIUS = CornerRadius(3f, 3f)
+private val NOTE_BORDER_STROKE = Stroke(width = 1f)
+private val GRID_LINE_COLOR = BorderGray.copy(alpha = 0.15f)
+private val HEAD_GLOW_COLOR = Color.White.copy(alpha = 0.40f)
 
 @Composable
 fun PianoRollCanvas(
@@ -42,33 +47,39 @@ fun PianoRollCanvas(
     modifier: Modifier = Modifier,
     timeWindowMs: Long = 2000L // Cuánto tiempo de notas cabe en la pantalla verticalmente
 ) {
-    val particles = remember { ArrayList<NoteParticle>() }
+    val particles = remember { ArrayList<NoteParticle>(MAX_PARTICLES) }
     val timeline = remember(notes) { PlaybackLogic.TimelineIndex(notes) }
+    val keyLayout = remember(minPitch, maxPitch) { PianoKeyLayout(minPitch, maxPitch) }
     val musicTheme = LocalElyMusicTheme.current
     val themeEffects = LocalElyThemeEffects.current
+    val trailAlpha = remember(themeEffects.noteTrail) { (themeEffects.noteTrail * 0.40f).coerceIn(0.12f, 0.70f) }
+    val gradientColorCache = remember(musicTheme, trailAlpha) { HashMap<Color, List<Color>>(8) }
 
-    // Generador de partículas: solo se ejecuta cuando cambia el conjunto de notas activas.
-    LaunchedEffect(activeKeys.toMap()) {
-        if (activeKeys.isNotEmpty()) {
-            activeKeys.forEach { (pitch, track) ->
-                if (particles.size >= MAX_PARTICLES) {
-                    particles.removeAt(0)
-                }
+    // Generador de partículas desacoplado de la fase de composición mediante snapshotFlow.
+    LaunchedEffect(activeKeys, musicTheme, themeEffects) {
+        snapshotFlow { activeKeys.toMap() }.collect { snapshot ->
+            if (snapshot.isNotEmpty()) {
+                val intensity = themeEffects.particleIntensity.coerceAtLeast(0.1f)
+                snapshot.forEach { (pitch, track) ->
+                    if (particles.size >= MAX_PARTICLES) {
+                        particles.removeAt(0)
+                    }
 
-                val particleColor = HandColorResolver.color(musicTheme, pitch, track)
-                
-                particles.add(
-                    NoteParticle(
-                        x = pitch.toFloat(),
-                        y = 0f,
-                        speedY = Random.nextFloat() * 4f + 2f,
-                        color = particleColor,
-                        size = (Random.nextFloat() * 6f + 4f) * themeEffects.particleIntensity.coerceAtLeast(0.1f),
-                        alpha = 1.0f,
-                        life = 1.0f,
-                        xJitter = Random.nextInt(-8, 8)
+                    val particleColor = HandColorResolver.color(musicTheme, pitch, track)
+
+                    particles.add(
+                        NoteParticle(
+                            pitch = pitch,
+                            y = 0f,
+                            speedY = Random.nextFloat() * 4f + 2f,
+                            color = particleColor,
+                            size = (Random.nextFloat() * 6f + 4f) * intensity,
+                            alpha = 1.0f,
+                            life = 1.0f,
+                            xJitter = Random.nextInt(-8, 8)
+                        )
                     )
-                )
+                }
             }
         }
     }
@@ -76,132 +87,106 @@ fun PianoRollCanvas(
     Canvas(modifier = modifier) {
         val width = size.width
         val height = size.height
-
-        fun isBlackKey(pitch: Int): Boolean {
-            return when (pitch % 12) {
-                1, 3, 6, 8, 10 -> true
-                else -> false
-            }
-        }
-
-        // Cantidad de teclas blancas
-        var whiteKeyCount = 0
-        for (p in minPitch..maxPitch) {
-            if (!isBlackKey(p)) whiteKeyCount++
-        }
-
-        val whiteKeyWidth = width / whiteKeyCount
+        val whiteKeyWidth = width / keyLayout.whiteKeyCount
         val blackKeyWidth = whiteKeyWidth * 0.58f
+        val invTimeWindow = 1f / timeWindowMs.toFloat()
 
-        fun getWhiteKeyIndex(pitch: Int): Int {
-            var index = 0
-            for (p in minPitch until pitch) {
-                if (!isBlackKey(p)) index++
-            }
-            return index
-        }
-
-        fun getNoteXAndWidth(pitch: Int): Pair<Float, Float> {
-            return if (isBlackKey(pitch)) {
-                var leftWhitePitch = pitch - 1
-                while (isBlackKey(leftWhitePitch)) leftWhitePitch--
-                val leftWhiteIndex = getWhiteKeyIndex(leftWhitePitch)
-                val boundaryX = (leftWhiteIndex + 1) * whiteKeyWidth
-                val left = boundaryX - (blackKeyWidth / 2f)
-                Pair(left, blackKeyWidth)
-            } else {
-                val index = getWhiteKeyIndex(pitch)
-                val left = index * whiteKeyWidth
-                Pair(left, whiteKeyWidth)
-            }
-        }
-
-        // 1. Dibujar líneas de cuadrícula verticales sutiles
-        for (pitch in minPitch..maxPitch) {
-            if (isBlackKey(pitch)) continue
-            val index = getWhiteKeyIndex(pitch)
-            val left = index * whiteKeyWidth
+        // 1. Dibujar líneas de cuadrícula verticales sutiles (O(1) por tecla)
+        val whitePitches = keyLayout.whitePitches
+        for (i in whitePitches.indices) {
+            val left = keyLayout.whiteKeyLeft(whitePitches[i], whiteKeyWidth)
             drawLine(
-                color = BorderGray.copy(alpha = 0.15f),
+                color = GRID_LINE_COLOR,
                 start = Offset(left, 0f),
                 end = Offset(left, height),
                 strokeWidth = 1f
             )
         }
 
-        // 2. Dibujar Notas que Caen (Sub-pixel smooth, cero asignaciones de memoria)
+        // 2. Dibujar Notas que Caen (Sub-pixel smooth, lookups O(1), mínimas asignaciones)
         val currentTime = currentTimeMsProvider()
         val currentLong = currentTime.toLong()
 
         timeline.forEachVisibleNote(currentLong, timeWindowMs) { note ->
-            val (x, noteWidth) = getNoteXAndWidth(note.pitch)
+            val x = keyLayout.keyLeft(note.pitch, whiteKeyWidth, blackKeyWidth)
+            val noteWidth = keyLayout.keyWidth(note.pitch, whiteKeyWidth, blackKeyWidth)
 
-            val yBottom = height * (1f - (note.startTimeMs - currentTime) / timeWindowMs.toFloat())
-            val yTop = height * (1f - ((note.startTimeMs + note.durationMs) - currentTime) / timeWindowMs.toFloat())
-            
+            val yBottom = height * (1f - (note.startTimeMs - currentTime) * invTimeWindow)
+            val yTop = height * (1f - ((note.startTimeMs + note.durationMs) - currentTime) * invTimeWindow)
+
             val drawY = yTop.coerceIn(0f, height)
             val drawBottom = yBottom.coerceIn(0f, height)
             val drawHeight = drawBottom - drawY
 
             if (drawHeight > 0f) {
                 val baseColor = HandColorResolver.color(musicTheme, note.pitch, note.track)
-                val trailAlpha = (themeEffects.noteTrail * 0.40f).coerceIn(0.12f, 0.70f)
-
-                // 1. Estela y desenfoque de movimiento vertical (Motion Blur / Trail)
-                // Difuminado progresivo desde la cola superior (drawY) hasta la cabeza de impacto (drawBottom)
-                val noteBrush = Brush.verticalGradient(
-                    colors = listOf(
+                val gradientColors = gradientColorCache.getOrPut(baseColor) {
+                    listOf(
                         baseColor.copy(alpha = trailAlpha),
                         baseColor.copy(alpha = 0.95f)
-                    ),
+                    )
+                }
+
+                // 1. Estela y desenfoque de movimiento vertical (Motion Blur / Trail)
+                val noteBrush = Brush.verticalGradient(
+                    colors = gradientColors,
                     startY = drawY,
                     endY = drawBottom
                 )
 
+                val rectTopLeft = Offset(x + 2f, drawY)
+                val rectSize = Size((noteWidth - 4f).coerceAtLeast(1f), drawHeight)
+
                 drawRoundRect(
                     brush = noteBrush,
-                    topLeft = Offset(x + 2f, drawY),
-                    size = Size(noteWidth - 4f, drawHeight),
-                    cornerRadius = CornerRadius(6f, 6f)
+                    topLeft = rectTopLeft,
+                    size = rectSize,
+                    cornerRadius = NOTE_CORNER_RADIUS
                 )
 
                 // 2. Cabeza luminosa de impacto en el extremo inferior (Head Glow)
                 if (drawHeight >= 6f) {
                     val headHeight = (noteWidth * 0.35f).coerceIn(2f, 8f).coerceAtMost(drawHeight * 0.45f)
                     drawRoundRect(
-                        color = Color.White.copy(alpha = 0.40f),
+                        color = HEAD_GLOW_COLOR,
                         topLeft = Offset(x + 3f, drawBottom - headHeight),
-                        size = Size(noteWidth - 6f, headHeight),
-                        cornerRadius = CornerRadius(3f, 3f)
+                        size = Size((noteWidth - 6f).coerceAtLeast(1f), headHeight),
+                        cornerRadius = HEAD_GLOW_CORNER_RADIUS
                     )
                 }
 
-                // 3. Contorno armónico suavizado (elimina el judder/estroboscópico de bordes blancos duros)
+                // 3. Contorno armónico suavizado
                 drawRoundRect(
                     color = baseColor.copy(alpha = 0.55f),
-                    topLeft = Offset(x + 2f, drawY),
-                    size = Size(noteWidth - 4f, drawHeight),
-                    cornerRadius = CornerRadius(6f, 6f),
-                    style = Stroke(width = 1f)
+                    topLeft = rectTopLeft,
+                    size = rectSize,
+                    cornerRadius = NOTE_CORNER_RADIUS,
+                    style = NOTE_BORDER_STROKE
                 )
             }
         }
 
-        // 3. Actualizar física y dibujar partículas directamente en DrawScope (Index loop, sin iterador)
+        // 3. Actualizar física y dibujar partículas directamente en DrawScope (swap-remove O(1))
         if (particles.isNotEmpty()) {
-            for (i in particles.lastIndex downTo 0) {
+            var i = particles.lastIndex
+            while (i >= 0) {
                 val p = particles[i]
                 p.y += p.speedY
                 p.life -= 0.04f
                 p.alpha = p.life.coerceIn(0f, 1f)
 
                 if (p.life <= 0f) {
-                    particles.removeAt(i)
+                    val lastIndex = particles.lastIndex
+                    if (i != lastIndex) {
+                        particles[i] = particles[lastIndex]
+                    }
+                    particles.removeAt(lastIndex)
                 } else {
-                    val (xOffset, noteWidth) = getNoteXAndWidth(p.x.toInt())
-                    val centerX = xOffset + (noteWidth / 2f)
+                    val xOffset = keyLayout.keyLeft(p.pitch, whiteKeyWidth, blackKeyWidth)
+                    val noteWidth = keyLayout.keyWidth(p.pitch, whiteKeyWidth, blackKeyWidth)
+                    val centerX = xOffset + (noteWidth * 0.5f)
                     val drawY = height - p.y
-                    
+
                     if (drawY > 0f) {
                         drawCircle(
                             color = p.color.copy(alpha = p.alpha),
@@ -210,6 +195,7 @@ fun PianoRollCanvas(
                         )
                     }
                 }
+                i--
             }
         }
     }

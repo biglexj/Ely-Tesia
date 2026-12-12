@@ -31,6 +31,7 @@ fun SidebarNavigation(
     onModeSelected: (SidebarMode) -> Unit,
     onShowToast: ((String) -> Unit)? = null,
     onShowUpdateModal: ((UpdateResult) -> Unit)? = null,
+    onAboutVisibilityChanged: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
@@ -102,6 +103,12 @@ fun SidebarNavigation(
             }
 
             var showAboutDialog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            androidx.compose.runtime.LaunchedEffect(showAboutDialog) {
+                onAboutVisibilityChanged?.invoke(showAboutDialog)
+            }
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                onDispose { onAboutVisibilityChanged?.invoke(false) }
+            }
 
             if (showAboutDialog) {
                 AboutDialog(

@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # build-release.ps1 — Ely-Tesia
 # Ecosistema Biglex - Documentación Core (Core-Docs)
 # 
@@ -191,7 +191,9 @@ Get-ChildItem -LiteralPath $releaseDir -File -ErrorAction SilentlyContinue | Rem
 
 $tasks = @()
 if (-not $SkipTests) { $tasks += ":composeApp:allTests" }
-if (-not $SkipWindows) { $tasks += ":composeApp:packageExe" }
+if (-not $SkipWindows) {
+    $tasks += if ($BuildInno) { ":composeApp:createDistributable" } else { ":composeApp:packageExe" }
+}
 if (-not $SkipAndroid) {
     $tasks += ":composeApp:assembleRelease"
 }
@@ -208,7 +210,7 @@ try {
 # ─────────────────────────────────────────────
 Write-Host ""
 Write-Host "[3/7] Copiando y verificando artefactos en release/..." -ForegroundColor Yellow
-if (-not $SkipWindows) {
+if (-not $SkipWindows -and -not $BuildInno) {
     $exeSrc = "$root\composeApp\build\compose\binaries\main\exe\ElyTesia-$Version.exe"
 
     if (-not (Test-Path -LiteralPath $exeSrc)) {
@@ -219,9 +221,7 @@ if (-not $SkipWindows) {
     # 1.0.9 en adelante es EXCLUSIVAMENTE el instalador unificado + el APK, de
     # modo que release/ contenga solo los artefactos que se publican y el
     # SHA256SUMS.txt cubra exactamente ese conjunto.
-    if (-not $BuildInno) {
-        Copy-Item -LiteralPath $exeSrc -Destination "$releaseDir\ElyTesia-Windows-$Version.exe"
-    }
+    Copy-Item -LiteralPath $exeSrc -Destination "$releaseDir\ElyTesia-Windows-$Version.exe"
 }
 
 # Instalador EXE de Inno Setup (plantilla compartida Biglex Modern 2.0).

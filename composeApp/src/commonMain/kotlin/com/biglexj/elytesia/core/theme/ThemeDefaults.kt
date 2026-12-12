@@ -53,33 +53,66 @@ object ThemeDefaults {
         )
     )
 
-    val HighContrast = ElyThemeDefinition(
-        id = "com.biglexj.high-contrast",
-        name = "Alto Contraste",
+    val AuroraLight = ElyThemeDefinition(
+        id = "com.biglexj.aurora",
+        name = "Aurora",
         author = "biglexj",
-        description = "Contraste reforzado para accesibilidad.",
+        description = "Tema compartido del ecosistema con acento Ely turquesa.",
+        mode = ThemeMode.LIGHT,
         builtIn = true,
         material = MaterialThemeTokens(
-            primary = "#FFFF00", onPrimary = "#000000",
-            primaryContainer = "#4A4A00", onPrimaryContainer = "#FFFFFF",
-            secondary = "#00FFFF", onSecondary = "#000000",
-            secondaryContainer = "#004A4A", onSecondaryContainer = "#FFFFFF",
-            tertiary = "#FF66FF", onTertiary = "#000000",
-            background = "#000000", onBackground = "#FFFFFF",
-            surface = "#0A0A0A", onSurface = "#FFFFFF",
-            surfaceVariant = "#242424", onSurfaceVariant = "#FFFFFF",
-            error = "#FF6B6B", onError = "#000000", outline = "#FFFFFF"
+            primary = "#00695F", onPrimary = "#FFFFFF",
+            primaryContainer = "#D4EFE8", onPrimaryContainer = "#00201B",
+            secondary = "#00C9B9", onSecondary = "#000000",
+            secondaryContainer = "#EAF6F1", onSecondaryContainer = "#00201B",
+            tertiary = "#5B4CFF", onTertiary = "#FFFFFF",
+            background = "#FAFFFD", onBackground = "#000000",
+            surface = "#F6FBF9", onSurface = "#000000",
+            surfaceVariant = "#EAF6F1", onSurfaceVariant = "#51665E",
+            error = "#C81E4A", onError = "#FFFFFF", outline = "#C3DAD3"
         ),
         music = MusicThemeTokens(
-            leftHand = "#00FFFF", rightHand = "#FFFF00", neutralTrack = "#FF66FF",
-            whiteKey = "#FFFFFF", whiteKeyPressed = "#00FFFF",
-            blackKey = "#000000", blackKeyPressed = "#FFFF00",
-            correctNote = "#00FF66", wrongNote = "#FF3B30", waitingNote = "#FF66FF",
-            particleLeft = "#00FFFF", particleRight = "#FFFF00"
-        ),
-        effects = ThemeEffects(pressedGlow = 1f, noteTrail = 0.8f, particleIntensity = 0.65f)
+            leftHand = "#00695F", rightHand = "#5B4CFF", neutralTrack = "#D97706",
+            whiteKey = "#FFFFFF", whiteKeyPressed = "#00C9B9",
+            blackKey = "#142723", blackKeyPressed = "#EC4899",
+            correctNote = "#059669", wrongNote = "#C81E4A", waitingNote = "#D97706",
+            particleLeft = "#00C9B9CC", particleRight = "#5B4CFFCC"
+        )
     )
 
-    val builtIns = listOf(Aurora, Classic, HighContrast)
+    val ClassicLight = ElyThemeDefinition(
+        id = "com.biglexj.classic",
+        name = "Clásico",
+        author = "biglexj",
+        description = "Marfil, granate y azul de concierto.",
+        mode = ThemeMode.LIGHT,
+        builtIn = true,
+        material = MaterialThemeTokens(
+            primary = "#A43D52", onPrimary = "#FFFFFF",
+            primaryContainer = "#FFD9DF", onPrimaryContainer = "#400012",
+            secondary = "#3E6C8C", onSecondary = "#FFFFFF",
+            secondaryContainer = "#D3E7F5", onSecondaryContainer = "#0F293A",
+            tertiary = "#9A6B00", onTertiary = "#FFFFFF",
+            background = "#FBF7F1", onBackground = "#1D1814",
+            surface = "#F5EEE4", onSurface = "#1D1814",
+            surfaceVariant = "#EAE0D2", onSurfaceVariant = "#5C5147",
+            error = "#BA1A1A", onError = "#FFFFFF", outline = "#CFC2B2"
+        ),
+        music = MusicThemeTokens(
+            leftHand = "#3E6C8C", rightHand = "#A43D52", neutralTrack = "#9A6B00",
+            whiteKey = "#FFFDF9", whiteKeyPressed = "#3E8EAF",
+            blackKey = "#24201C", blackKeyPressed = "#A43D52",
+            correctNote = "#2E7D32", wrongNote = "#C81E4A", waitingNote = "#B4690E",
+            particleLeft = "#3E6C8CCC", particleRight = "#A43D52CC"
+        )
+    )
+
+    val builtIns = listOf(Aurora, Classic)
+
     fun byId(id: String?): ElyThemeDefinition = builtIns.firstOrNull { it.id == id } ?: Aurora
+
+    fun resolve(id: String?, darkTheme: Boolean): ElyThemeDefinition = when (id) {
+        Classic.id -> if (darkTheme) Classic else ClassicLight
+        else -> if (darkTheme) Aurora else AuroraLight
+    }
 }

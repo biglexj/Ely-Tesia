@@ -38,6 +38,13 @@ fun PianoKeyboard(
     val musicTheme = LocalElyMusicTheme.current
     val themeEffects = LocalElyThemeEffects.current
     val materialColors = MaterialTheme.colorScheme
+    val keyLayout = remember(minPitch, maxPitch) { PianoKeyLayout(minPitch, maxPitch) }
+    val regularLabelCache = remember(noteLabelMode, textMeasurer) {
+        PianoKeyDrawing.buildNoteLabelCache(noteLabelMode, isSmallFont = false, textMeasurer = textMeasurer)
+    }
+    val smallLabelCache = remember(noteLabelMode, textMeasurer) {
+        PianoKeyDrawing.buildNoteLabelCache(noteLabelMode, isSmallFont = true, textMeasurer = textMeasurer)
+    }
 
     Canvas(
         modifier = modifier.pointerInput(minPitch, maxPitch) {
@@ -87,16 +94,15 @@ fun PianoKeyboard(
     ) {
         val width = size.width
         val height = size.height
-        val whiteKeyCount = PianoKeyDrawing.getWhiteKeyCount(minPitch, maxPitch)
-        val whiteKeyWidth = width / whiteKeyCount
+        val whiteKeyWidth = width / keyLayout.whiteKeyCount
         val blackKeyWidth = whiteKeyWidth * 0.58f
         val blackKeyHeight = height * 0.62f
 
-        // 1. Teclas Blancas
-        for (pitch in minPitch..maxPitch) {
-            if (PianoKeyDrawing.isBlackKey(pitch)) continue
-            val index = PianoKeyDrawing.getWhiteKeyIndex(pitch, minPitch)
-            val left = index * whiteKeyWidth
+        // 1. Teclas Blancas (O(1) lookup por tecla)
+        val whitePitches = keyLayout.whitePitches
+        for (i in whitePitches.indices) {
+            val pitch = whitePitches[i]
+            val left = keyLayout.whiteKeyLeft(pitch, whiteKeyWidth)
             PianoKeyDrawing.run {
                 drawWhiteKey(
                     left = left,
@@ -115,14 +121,11 @@ fun PianoKeyboard(
             }
         }
 
-        // 2. Teclas Negras / Accidentales
-        for (pitch in minPitch..maxPitch) {
-            if (!PianoKeyDrawing.isBlackKey(pitch)) continue
-            var leftWhitePitch = pitch - 1
-            while (PianoKeyDrawing.isBlackKey(leftWhitePitch)) leftWhitePitch--
-            val leftWhiteIndex = PianoKeyDrawing.getWhiteKeyIndex(leftWhitePitch, minPitch)
-            val boundaryX = (leftWhiteIndex + 1) * whiteKeyWidth
-            val left = boundaryX - (blackKeyWidth / 2f)
+        // 2. Teclas Negras / Accidentales (O(1) lookup por tecla)
+        val blackPitches = keyLayout.blackPitches
+        for (i in blackPitches.indices) {
+            val pitch = blackPitches[i]
+            val left = keyLayout.keyLeft(pitch, whiteKeyWidth, blackKeyWidth)
 
             PianoKeyDrawing.run {
                 drawBlackKey(
@@ -139,20 +142,18 @@ fun PianoKeyboard(
             }
         }
 
-        // 3. Nombres de las notas
+        // 3. Nombres de las notas (TextLayoutResult cacheado, 0 mediciones por fotograma)
         if (noteLabelMode != NoteLabelMode.NONE) {
+            val cachedLabels = if (whiteKeyWidth < 18f) smallLabelCache else regularLabelCache
             PianoKeyDrawing.run {
                 drawNoteLabels(
-                    minPitch = minPitch,
-                    maxPitch = maxPitch,
+                    layout = keyLayout,
                     whiteKeyWidth = whiteKeyWidth,
                     height = height,
-                    noteLabelMode = noteLabelMode,
+                    cachedLabels = cachedLabels,
                     userActiveKeys = userActiveKeys,
                     songActiveKeys = songActiveKeys,
-                    wrongUserKeys = wrongUserKeys,
-                    textMeasurer = textMeasurer,
-                    materialColors = materialColors
+                    wrongUserKeys = wrongUserKeys
                 )
             }
         }

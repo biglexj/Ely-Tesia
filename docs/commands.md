@@ -12,7 +12,7 @@ Todas están declaradas en [`mise.toml`](../mise.toml) y se despachan desde
 
 | Tarea | Qué hace | ¿Publica? |
 |---|---|---|
-| `mise dev` | Ejecuta la aplicación de escritorio (`:composeApp:run`). | No |
+| `mise dev` | Ejecuta la aplicación de escritorio (`:composeApp:run`). Con `mise dev android` compila e instala en el dispositivo Android conectado (`:composeApp:installDebug`). | No |
 | `mise build` | Compila el ejecutable de escritorio (`:composeApp:packageExe`), sin instalador. | No |
 | `mise check` | Verificación de compilación de los dos destinos (`:composeApp:compileKotlinDesktop` y `:composeApp:compileDebugKotlinAndroid`), sin empaquetar. | No |
 | `mise test` | Suite de pruebas de todos los destinos (`:composeApp:allTests`). | No |
@@ -62,7 +62,7 @@ el pipeline de release.
 | `npm run test` | `mise test` |
 | `npm run release` / `release:local` | `mise release` |
 | `npm run release:publish` | `mise publish` |
-| `npm run dev:android` | `.\gradlew.bat :composeApp:installDebug` (tarea nativa del stack; requiere dispositivo) |
+| `npm run dev:android` | `mise dev android` (`:composeApp:installDebug`; requiere dispositivo conectado) |
 
 ## Tareas nativas de Gradle
 

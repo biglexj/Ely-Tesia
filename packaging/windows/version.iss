@@ -3,4 +3,4 @@
 ; version real del proyecto (gradle.properties -> elytesia.versionName).
 ; No editar a mano: se reescribe en cada build.
 ; ---------------------------------------------------------------------------
-#define MyAppVersion "1.0.9"
+#define MyAppVersion "1.1.0"
